@@ -1,0 +1,1446 @@
+# =============================================================================
+# Model Compatibility Check
+# =============================================================================
+# Script Name: ModelCompatibilityCheck.py
+# Version Description: Shareable Ollama model compatibility and recommendation
+#                      report generator for peer use with hardware detection,
+#                      fit-based ranking, and export-first behavior.
+# Version: 1.0
+# Created: Gernette Wright
+# Date: 04-15-26
+#
+# Description:
+#   This script detects local Windows laptop hardware, evaluates compatible
+#   Ollama models, ranks them by fit, and generates formatted report outputs
+#   suitable for sharing or review without requiring automatic email sending.
+#
+# Usage:
+#   - Run directly on a Windows machine:
+#       python ModelCompatibilityCheck.py
+#   - Generates Markdown and HTML report artifacts in the script directory
+#   - Shared/distribution-friendly version intended for peer handoff
+#
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Gernette Wright
+#
+# This file is part of a repository that uses a split-license model:
+# - Source code is licensed under the MIT License
+# - Documentation and non-code assets are licensed under Common Code (CC) BY 4.0
+#
+# See LICENSE, LICENSE-MIT, and LICENSE-CC-BY-4.0 for details.
+
+from __future__ import annotations
+import html
+import json
+import math
+import re
+import subprocess
+import sys
+import textwrap
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OllamaCompatibilityEmail/1.0"
+OUTPUT_MD = "compatible_ollama_models_email.md"
+OUTPUT_HTML = "compatible_ollama_models_email.html"
+EMAIL_RECIPIENTS = ["CHANGEME@AI.COM"]
+SEND_MODE = "send"
+PROFILE_MODE = "inbox_coding"
+PRIORITY_FAMILY_RULES = [
+    {"family": "Qwen", "match": ("qwen3",), "slot": "Reasoning"},
+    {"family": "DeepSeek-R1", "match": ("deepseek-r1",), "slot": "Reasoning"},
+    {"family": "Magistral", "match": ("magistral",), "slot": "Reasoning"},
+    {"family": "Devstral", "match": ("devstral",), "slot": "Coding/Tasks"},
+]
+PROFILE_LABELS = {
+    "inbox_coding": "Inbox + Coding",
+    "coding_heavy": "Coding Heavy",
+    "reasoning_heavy": "Reasoning Heavy",
+}
+
+
+FAMILY_CONFIG = {
+    "gemma": {
+        "pages": [
+            {
+                "name": "gemma3",
+                "url": "https://ollama.com/library/gemma3",
+                "family": "Gemma",
+                "type": "vision",
+                "description": (
+                    "Gemma 3 is Google's current lightweight multimodal family for local reasoning, "
+                    "summarization, and general assistant work."
+                ),
+                "allow_cloud": False,
+            },
+            {
+                "name": "gemma",
+                "url": "https://ollama.com/library/gemma",
+                "family": "Gemma",
+                "type": "text",
+                "description": (
+                    "Gemma is a lightweight Google DeepMind family suited to compact local text models."
+                ),
+                "allow_cloud": False,
+            },
+        ]
+    },
+    "qwen": {
+        "pages": [
+            {
+                "name": "qwen3-coder",
+                "url": "https://ollama.com/library/qwen3-coder",
+                "family": "Qwen",
+                "type": "coding/tools",
+                "description": (
+                    "Qwen3-Coder is Alibaba's long-context coding model built for agentic software engineering tasks."
+                ),
+                "allow_cloud": False,
+            },
+            {
+                "name": "qwen3",
+                "url": "https://ollama.com/library/qwen3",
+                "family": "Qwen",
+                "type": "thinking/tools",
+                "description": (
+                    "Qwen 3 is the latest general-purpose Qwen family with strong reasoning, coding, and tool use."
+                ),
+                "allow_cloud": False,
+            },
+            {
+                "name": "qwen",
+                "url": "https://ollama.com/library/qwen",
+                "family": "Qwen",
+                "type": "text",
+                "description": (
+                    "Qwen is Alibaba's earlier lightweight family with small local options and broad multilingual support."
+                ),
+                "allow_cloud": False,
+            },
+        ]
+    },
+    "ministral": {
+        "pages": [
+            {
+                "name": "ministral-3",
+                "url": "https://ollama.com/library/ministral-3",
+                "family": "Ministral",
+                "type": "vision/tools",
+                "description": (
+                    "Ministral 3 is Mistral's edge-focused family with strong agentic features and multimodal support."
+                ),
+                "allow_cloud": False,
+            }
+        ]
+    },
+    "kimi-k": {
+        "pages": [
+            {
+                "name": "kimi-k2",
+                "url": "https://ollama.com/library/kimi-k2",
+                "family": "Kimi-K",
+                "type": "tools/cloud",
+                "description": (
+                    "Kimi K2 is a state-of-the-art MoE model aimed at agentic coding and long-horizon software tasks."
+                ),
+                "allow_cloud": True,
+            },
+            {
+                "name": "kimi-k2-thinking",
+                "url": "https://ollama.com/library/kimi-k2-thinking",
+                "family": "Kimi-K",
+                "type": "thinking/tools/cloud",
+                "description": (
+                    "Kimi K2 Thinking is Moonshot AI's reasoning-first model for step-by-step tool-using workflows."
+                ),
+                "allow_cloud": True,
+            },
+        ]
+    },
+    "glm": {
+        "pages": [
+            {
+                "name": "glm-5.1",
+                "url": "https://ollama.com/library/glm-5.1:cloud",
+                "family": "GLM",
+                "type": "coding/tools/cloud",
+                "description": (
+                    "GLM-5.1 is Z.ai's flagship agentic engineering model with materially stronger coding performance than GLM-5."
+                ),
+                "allow_cloud": True,
+            },
+            {
+                "name": "glm4",
+                "url": "https://ollama.com/library/glm4",
+                "family": "GLM",
+                "type": "text",
+                "description": (
+                    "GLM-4 is a multilingual general model with strong semantics, reasoning, code, and knowledge performance."
+                ),
+                "allow_cloud": False,
+            },
+        ]
+    },
+    "deepseek-r1": {
+        "pages": [
+            {
+                "name": "deepseek-r1",
+                "url": "https://ollama.com/library/deepseek-r1",
+                "family": "DeepSeek-R1",
+                "type": "reasoning",
+                "description": (
+                    "DeepSeek-R1 is a reasoning-first family tuned for deliberate step-by-step problem solving."
+                ),
+                "allow_cloud": False,
+            }
+        ]
+    },
+    "magistral": {
+        "pages": [
+            {
+                "name": "magistral",
+                "url": "https://ollama.com/library/magistral",
+                "family": "Magistral",
+                "type": "reasoning",
+                "description": (
+                    "Magistral is Mistral's reasoning-focused family for structured multi-step analysis."
+                ),
+                "allow_cloud": False,
+            }
+        ]
+    },
+    "devstral": {
+        "pages": [
+            {
+                "name": "devstral",
+                "url": "https://ollama.com/library/devstral",
+                "family": "Devstral",
+                "type": "coding/tools",
+                "description": (
+                    "Devstral is an agentic coding model aimed at software engineering workflows and tool use."
+                ),
+                "allow_cloud": False,
+            }
+        ]
+    },
+}
+
+
+FALLBACK_MODELS = [
+    {
+        "family": "Gemma",
+        "model_name": "gemma3:270m",
+        "version": "270m",
+        "type": "text",
+        "description": "Gemma 3 text-only micro model for very lightweight local use.",
+        "link": "https://ollama.com/library/gemma3",
+        "pull_command": "ollama pull gemma3:270m",
+        "run_command": "ollama run gemma3:270m",
+        "size_gb": 0.292,
+        "cloud_only": False,
+    },
+    {
+        "family": "Gemma",
+        "model_name": "gemma3:1b",
+        "version": "1b",
+        "type": "text",
+        "description": "Gemma 3 text-only 1B model for compact local deployments.",
+        "link": "https://ollama.com/library/gemma3",
+        "pull_command": "ollama pull gemma3:1b",
+        "run_command": "ollama run gemma3:1b",
+        "size_gb": 0.815,
+        "cloud_only": False,
+    },
+    {
+        "family": "Gemma",
+        "model_name": "gemma3:4b",
+        "version": "4b",
+        "type": "vision",
+        "description": "Gemma 3's mainstream multimodal local option with 128K context.",
+        "link": "https://ollama.com/library/gemma3",
+        "pull_command": "ollama pull gemma3:4b",
+        "run_command": "ollama run gemma3:4b",
+        "size_gb": 3.3,
+        "cloud_only": False,
+    },
+    {
+        "family": "Gemma",
+        "model_name": "gemma:2b",
+        "version": "2b",
+        "type": "text",
+        "description": "Classic Gemma small local text model.",
+        "link": "https://ollama.com/library/gemma",
+        "pull_command": "ollama pull gemma:2b",
+        "run_command": "ollama run gemma:2b",
+        "size_gb": 1.7,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen3:0.6b",
+        "version": "0.6b",
+        "type": "thinking/tools",
+        "description": "Tiny Qwen 3 local model with reasoning and tool-use support.",
+        "link": "https://ollama.com/library/qwen3",
+        "pull_command": "ollama pull qwen3:0.6b",
+        "run_command": "ollama run qwen3:0.6b",
+        "size_gb": 0.523,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen3:1.7b",
+        "version": "1.7b",
+        "type": "thinking/tools",
+        "description": "Compact Qwen 3 reasoning model for lightweight local assistants.",
+        "link": "https://ollama.com/library/qwen3",
+        "pull_command": "ollama pull qwen3:1.7b",
+        "run_command": "ollama run qwen3:1.7b",
+        "size_gb": 1.4,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen3:4b",
+        "version": "4b",
+        "type": "thinking/tools",
+        "description": "Balanced Qwen 3 local model with long context and stronger reasoning.",
+        "link": "https://ollama.com/library/qwen3",
+        "pull_command": "ollama pull qwen3:4b",
+        "run_command": "ollama run qwen3:4b",
+        "size_gb": 2.5,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen3:8b",
+        "version": "8b",
+        "type": "thinking/tools",
+        "description": "Qwen 3's mainstream local reasoning model for coding and general work.",
+        "link": "https://ollama.com/library/qwen3",
+        "pull_command": "ollama pull qwen3:8b",
+        "run_command": "ollama run qwen3:8b",
+        "size_gb": 5.2,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen3:14b",
+        "version": "14b",
+        "type": "thinking/tools",
+        "description": "Stronger Qwen 3 reasoning model for heavier coding and multi-step tasks.",
+        "link": "https://ollama.com/library/qwen3",
+        "pull_command": "ollama pull qwen3:14b",
+        "run_command": "ollama run qwen3:14b",
+        "size_gb": 9.3,
+        "cloud_only": False,
+    },
+    {
+        "family": "Qwen",
+        "model_name": "qwen:1.8b",
+        "version": "1.8b",
+        "type": "text",
+        "description": "Earlier small Qwen model with multilingual coverage and low memory demand.",
+        "link": "https://ollama.com/library/qwen",
+        "pull_command": "ollama pull qwen:1.8b",
+        "run_command": "ollama run qwen:1.8b",
+        "size_gb": 1.1,
+        "cloud_only": False,
+    },
+    {
+        "family": "Ministral",
+        "model_name": "ministral-3:3b",
+        "version": "3b",
+        "type": "vision/tools",
+        "description": "Ministral 3's smallest edge-focused multimodal model.",
+        "link": "https://ollama.com/library/ministral-3",
+        "pull_command": "ollama pull ministral-3:3b",
+        "run_command": "ollama run ministral-3:3b",
+        "size_gb": 3.0,
+        "cloud_only": False,
+    },
+    {
+        "family": "Ministral",
+        "model_name": "ministral-3:8b",
+        "version": "8b",
+        "type": "vision/tools",
+        "description": "Ministral 3's balanced local agentic multimodal model.",
+        "link": "https://ollama.com/library/ministral-3",
+        "pull_command": "ollama pull ministral-3:8b",
+        "run_command": "ollama run ministral-3:8b",
+        "size_gb": 6.0,
+        "cloud_only": False,
+    },
+    {
+        "family": "GLM",
+        "model_name": "glm4:9b",
+        "version": "9b",
+        "type": "text",
+        "description": "GLM-4 local multilingual model with strong general and coding performance.",
+        "link": "https://ollama.com/library/glm4",
+        "pull_command": "ollama pull glm4:9b",
+        "run_command": "ollama run glm4:9b",
+        "size_gb": 5.5,
+        "cloud_only": False,
+    },
+    {
+        "family": "GLM",
+        "model_name": "glm-5.1:cloud",
+        "version": "cloud",
+        "type": "coding/tools/cloud",
+        "description": (
+            "GLM-5.1 is Z.ai's flagship agentic engineering model with substantially stronger coding capability."
+        ),
+        "link": "https://ollama.com/library/glm-5.1:cloud",
+        "pull_command": "cloud-only",
+        "run_command": "ollama run glm-5.1:cloud",
+        "size_gb": None,
+        "cloud_only": True,
+    },
+    {
+        "family": "DeepSeek-R1",
+        "model_name": "deepseek-r1:8b",
+        "version": "8b",
+        "type": "reasoning",
+        "description": "Reasoning-first DeepSeek-R1 local model sized for strong laptop-friendly analysis.",
+        "link": "https://ollama.com/library/deepseek-r1",
+        "pull_command": "ollama pull deepseek-r1:8b",
+        "run_command": "ollama run deepseek-r1:8b",
+        "size_gb": 5.2,
+        "cloud_only": False,
+    },
+    {
+        "family": "DeepSeek-R1",
+        "model_name": "deepseek-r1:14b",
+        "version": "14b",
+        "type": "reasoning",
+        "description": "Heavier DeepSeek-R1 local reasoning model for stronger multi-step problem solving.",
+        "link": "https://ollama.com/library/deepseek-r1",
+        "pull_command": "ollama pull deepseek-r1:14b",
+        "run_command": "ollama run deepseek-r1:14b",
+        "size_gb": 9.0,
+        "cloud_only": False,
+    },
+    {
+        "family": "Magistral",
+        "model_name": "magistral:24b",
+        "version": "24b",
+        "type": "reasoning",
+        "description": "Reasoning-focused Magistral model for deeper analysis and longer thought chains.",
+        "link": "https://ollama.com/library/magistral",
+        "pull_command": "ollama pull magistral:24b",
+        "run_command": "ollama run magistral:24b",
+        "size_gb": 14.0,
+        "cloud_only": False,
+    },
+    {
+        "family": "Devstral",
+        "model_name": "devstral:24b",
+        "version": "24b",
+        "type": "coding/tools",
+        "description": "Coding-heavy Devstral model for software tasks, agents, and scheduled workflow processing.",
+        "link": "https://ollama.com/library/devstral",
+        "pull_command": "ollama pull devstral:24b",
+        "run_command": "ollama run devstral:24b",
+        "size_gb": 14.0,
+        "cloud_only": False,
+    },
+    {
+        "family": "Kimi-K",
+        "model_name": "kimi-k2:1t-cloud",
+        "version": "1t-cloud",
+        "type": "tools/cloud",
+        "description": "Kimi K2 is a cloud Ollama model for agentic coding and long-horizon task execution.",
+        "link": "https://ollama.com/library/kimi-k2:1t-cloud",
+        "pull_command": "cloud-only",
+        "run_command": "ollama run kimi-k2:1t-cloud",
+        "size_gb": None,
+        "cloud_only": True,
+    },
+    {
+        "family": "Kimi-K",
+        "model_name": "kimi-k2-thinking:cloud",
+        "version": "cloud",
+        "type": "thinking/tools/cloud",
+        "description": "Kimi K2 Thinking is a cloud reasoning agent built for long tool-using workflows.",
+        "link": "https://ollama.com/library/kimi-k2-thinking",
+        "pull_command": "cloud-only",
+        "run_command": "ollama run kimi-k2-thinking:cloud",
+        "size_gb": None,
+        "cloud_only": True,
+    },
+]
+
+
+@dataclass
+class HardwareProfile:
+    manufacturer: str
+    model: str
+    total_ram_gb: float
+    free_storage_gb: float
+    architecture: str
+    os_caption: str
+    os_version: str
+    max_gpu_vram_gb: float
+    gpu_names: list[str]
+
+
+def run_powershell_json(command: str) -> Any:
+    completed = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            command,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(completed.stdout)
+
+
+def detect_hardware() -> HardwareProfile:
+    command = r"""
+    $computerSystem = Get-CimInstance Win32_ComputerSystem
+    $operatingSystem = Get-CimInstance Win32_OperatingSystem
+    $logicalDisk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'"
+    $gpus = Get-CimInstance Win32_VideoController | ForEach-Object {
+        [pscustomobject]@{
+            Name = $_.Name
+            AdapterRam = if ($null -ne $_.AdapterRAM) { [double]$_.AdapterRAM } else { 0 }
+        }
+    }
+    [pscustomobject]@{
+        Manufacturer = $computerSystem.Manufacturer
+        Model = $computerSystem.Model
+        TotalRamGb = [math]::Round(([double]$computerSystem.TotalPhysicalMemory / 1GB), 2)
+        FreeStorageGb = if ($null -ne $logicalDisk.FreeSpace) { [math]::Round(([double]$logicalDisk.FreeSpace / 1GB), 2) } else { 0 }
+        Architecture = $env:PROCESSOR_ARCHITECTURE
+        OsCaption = $operatingSystem.Caption
+        OsVersion = $operatingSystem.Version
+        Gpus = $gpus
+    } | ConvertTo-Json -Depth 4
+    """
+    data = run_powershell_json(command)
+    gpus = data.get("Gpus", [])
+    if isinstance(gpus, dict):
+        gpus = [gpus]
+    vram_values = [round(float(gpu.get("AdapterRam", 0)) / (1024 ** 3), 2) for gpu in gpus]
+    gpu_names = [str(gpu.get("Name", "")).strip() for gpu in gpus if str(gpu.get("Name", "")).strip()]
+    architecture = str(data.get("Architecture", "")).upper()
+    if architecture == "AMD64":
+        architecture = "x64"
+    elif architecture == "ARM64":
+        architecture = "arm64"
+    else:
+        architecture = architecture.lower()
+    return HardwareProfile(
+        manufacturer=str(data.get("Manufacturer", "")).strip(),
+        model=str(data.get("Model", "")).strip(),
+        total_ram_gb=float(data.get("TotalRamGb", 0)),
+        free_storage_gb=float(data.get("FreeStorageGb", 0)),
+        architecture=architecture,
+        os_caption=str(data.get("OsCaption", "")).strip(),
+        os_version=str(data.get("OsVersion", "")).strip(),
+        max_gpu_vram_gb=max(vram_values) if vram_values else 0.0,
+        gpu_names=gpu_names,
+    )
+
+
+def fetch_url(url: str) -> str:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return response.read().decode("utf-8", errors="ignore")
+
+
+def strip_tags(text: str) -> str:
+    text = re.sub(r"<script.*?</script>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<style.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
+
+def parse_size_to_gb(size_text: str | None) -> float | None:
+    if not size_text or size_text == "-":
+        return None
+    match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(GB|MB)", size_text, flags=re.IGNORECASE)
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).upper()
+    if unit == "MB":
+        return round(value / 1024, 3)
+    return round(value, 3)
+
+
+def build_row(
+    family: str,
+    model_name: str,
+    version: str,
+    model_type: str,
+    description: str,
+    link: str,
+    size_gb: float | None,
+) -> dict[str, Any]:
+    is_cloud = ":cloud" in model_name or version == "cloud" or version.endswith("-cloud")
+    return {
+        "family": family,
+        "model_name": model_name,
+        "version": version,
+        "type": model_type,
+        "description": description,
+        "link": link,
+        "pull_command": "cloud-only" if is_cloud else f"ollama pull {model_name}",
+        "run_command": f"ollama run {model_name}",
+        "size_gb": size_gb,
+        "cloud_only": is_cloud,
+        "note": "",
+    }
+
+
+def parse_family_page(page: dict[str, str]) -> list[dict[str, Any]]:
+    html_text = fetch_url(page["url"])
+    text = strip_tags(html_text)
+    rows: list[dict[str, Any]] = []
+    pattern = re.compile(
+        rf"({re.escape(page['name'])}:[a-zA-Z0-9._\-]+)\s+(latest\s+)?([0-9.]+(?:GB|MB)|-)?\s*·?\s*([0-9]+K)?\s*context window\s*·?\s*([A-Za-z,\s]+?)\s*·?\s*[0-9]+\s+(?:month|months|year|years|week|weeks|day|days)\s+ago",
+        flags=re.IGNORECASE,
+    )
+
+    seen: set[str] = set()
+    for match in pattern.finditer(text):
+        model_name = match.group(1)
+        version = model_name.split(":", 1)[1]
+        size_text = match.group(3)
+        input_type = re.sub(r"\s+", " ", (match.group(5) or "")).strip().lower()
+        resolved_type = input_type or page["type"] or "text"
+        row = build_row(
+            family=page["family"],
+            model_name=model_name,
+            version=version,
+            model_type=resolved_type,
+            description=page["description"],
+            link=page["url"],
+            size_gb=parse_size_to_gb(size_text),
+        )
+        if row["cloud_only"] and not page["allow_cloud"]:
+            continue
+        if row["model_name"] in seen:
+            continue
+        seen.add(row["model_name"])
+        rows.append(row)
+
+    return rows
+
+
+def load_models() -> tuple[list[dict[str, Any]], list[str], str]:
+    rows: list[dict[str, Any]] = []
+    sources: list[str] = []
+    for family_key, family in FAMILY_CONFIG.items():
+        for page in family["pages"]:
+            try:
+                parsed_rows = parse_family_page(page)
+                if parsed_rows:
+                    rows.extend(parsed_rows)
+                    sources.append(page["url"])
+            except (urllib.error.URLError, TimeoutError, ValueError):
+                continue
+
+    deduped: dict[str, dict[str, Any]] = {}
+    for row in FALLBACK_MODELS:
+        deduped[row["model_name"]] = dict(row)
+    for row in rows:
+        deduped[row["model_name"]] = row
+
+    if rows:
+        return (
+            sorted(deduped.values(), key=lambda item: (item["family"], cloud_sort_key(item), numeric_version_key(item["version"]))),
+            sources,
+            "Live Ollama library pages",
+        )
+
+    return (
+        sorted(deduped.values(), key=lambda item: (item["family"], cloud_sort_key(item), numeric_version_key(item["version"]))),
+        ["embedded fallback catalog"],
+        "Embedded fallback catalog",
+    )
+
+
+def cloud_sort_key(item: dict[str, Any]) -> int:
+    return 1 if item["cloud_only"] else 0
+
+
+def numeric_version_key(version: str) -> float:
+    match = re.search(r"([0-9]+(?:\.[0-9]+)?)", version)
+    if not match:
+        if "latest" in version:
+            return math.inf
+        return -1
+    return float(match.group(1))
+
+
+def is_model_compatible(hardware: HardwareProfile, model: dict[str, Any]) -> tuple[bool, str]:
+    if model["cloud_only"]:
+        return True, "Cloud model; local laptop hardware does not block access."
+
+    size_gb = model.get("size_gb")
+    if size_gb is None:
+        return False, "No local size estimate available."
+
+    storage_needed = round(size_gb * 1.35, 2)
+    if hardware.free_storage_gb < storage_needed:
+        return False, f"Needs roughly {storage_needed} GB free storage."
+
+    if hardware.max_gpu_vram_gb >= round(size_gb * 1.1, 2):
+        return True, f"Fits local GPU memory heuristics (~{size_gb} GB artifact)."
+
+    cpu_ram_needed = round(max(6.0, size_gb * 2.2), 2)
+    if hardware.total_ram_gb >= cpu_ram_needed:
+        return True, f"Fits CPU/unified-memory heuristics with about {cpu_ram_needed} GB RAM."
+
+    return False, f"Likely needs about {cpu_ram_needed} GB RAM or more for comfortable local use."
+
+
+def filter_compatible_models(hardware: HardwareProfile, models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    compatible: list[dict[str, Any]] = []
+    for model in models:
+        ok, reason = is_model_compatible(hardware, model)
+        if ok:
+            model = dict(model)
+            model["compatibility_reason"] = reason
+            if model["model_name"].lower().startswith("deepseek-r1:"):
+                model["note"] = "China-based model family"
+            else:
+                model["note"] = ""
+            compatible.append(model)
+    return compatible
+
+
+def version_strength_score(model: dict[str, Any]) -> float:
+    version = model["version"].lower()
+    if model["cloud_only"]:
+        return -1000.0
+    if version == "latest":
+        size_gb = model.get("size_gb")
+        if size_gb is not None:
+            return size_gb
+        return -50.0
+    match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*([mbt])?", version)
+    if match:
+        value = float(match.group(1))
+        suffix = (match.group(2) or "").lower()
+        if suffix == "m":
+            return value / 1000.0
+        if suffix == "t":
+            return value * 1000.0
+        return value
+    size_gb = model.get("size_gb")
+    if size_gb is not None:
+        return size_gb
+    return -100.0
+
+
+def priority_keyword_bonus(model: dict[str, Any]) -> int:
+    text = f"{model['type']} {model['description']} {model['model_name']}".lower()
+    bonus = 0
+    for keyword, value in {
+        "reasoning": 6,
+        "thinking": 5,
+        "coding": 5,
+        "tools": 3,
+        "agent": 3,
+        "task": 2,
+    }.items():
+        if keyword in text:
+            bonus += value
+    return bonus
+
+
+def profile_weights() -> dict[str, float]:
+    return {
+        "inbox_coding": {
+            "reasoning": 1.25,
+            "coding": 1.15,
+            "preference": 1.0,
+            "hardware": 1.0,
+        },
+        "coding_heavy": {
+            "reasoning": 0.95,
+            "coding": 1.35,
+            "preference": 1.0,
+            "hardware": 1.0,
+        },
+        "reasoning_heavy": {
+            "reasoning": 1.35,
+            "coding": 0.95,
+            "preference": 1.0,
+            "hardware": 1.0,
+        },
+    }.get(
+        PROFILE_MODE,
+        {
+            "reasoning": 1.25,
+            "coding": 1.15,
+            "preference": 1.0,
+            "hardware": 1.0,
+        },
+    )
+
+
+def reasoning_signal_score(model: dict[str, Any]) -> float:
+    text = f"{model['type']} {model['description']} {model['model_name']}".lower()
+    score = 0.0
+    for keyword, value in {
+        "reasoning": 8.0,
+        "thinking": 7.0,
+        "analysis": 4.0,
+        "decision": 4.0,
+    }.items():
+        if keyword in text:
+            score += value
+    return score
+
+
+def coding_signal_score(model: dict[str, Any]) -> float:
+    text = f"{model['type']} {model['description']} {model['model_name']}".lower()
+    score = 0.0
+    for keyword, value in {
+        "coding": 8.0,
+        "tools": 5.0,
+        "agent": 4.0,
+        "workflow": 4.0,
+        "task": 3.0,
+        "software": 3.0,
+    }.items():
+        if keyword in text:
+            score += value
+    return score
+
+
+def geography_preference_score(model: dict[str, Any]) -> float:
+    note = model.get("note", "").lower()
+    if "china-based" in note:
+        return -8.0
+    return 4.0
+
+
+def hardware_fit_score(model: dict[str, Any]) -> float:
+    reason = model.get("compatibility_reason", "").lower()
+    size_gb = model.get("size_gb")
+    score = 0.0
+    if "gpu memory heuristics" in reason:
+        score += 8.0
+    elif "cpu/unified-memory heuristics" in reason:
+        score += 5.0
+    elif model.get("cloud_only"):
+        score += 2.0
+    if size_gb is not None:
+        if size_gb <= 6:
+            score += 5.0
+        elif size_gb <= 10:
+            score += 3.0
+        elif size_gb <= 15:
+            score += 1.0
+        else:
+            score -= 2.0
+    return score
+
+
+def fit_score(model: dict[str, Any]) -> float:
+    weights = profile_weights()
+    score = 0.0
+    score += version_strength_score(model) * 1.15
+    score += reasoning_signal_score(model) * weights["reasoning"]
+    score += coding_signal_score(model) * weights["coding"]
+    score += hardware_fit_score(model) * weights["hardware"]
+    score += geography_preference_score(model) * weights["preference"]
+    if model.get("cloud_only"):
+        score -= 1.5
+    if model["version"].lower() == "latest":
+        score -= 2.0
+    return score
+
+
+def explain_fit(model: dict[str, Any]) -> str:
+    reasons: list[str] = []
+    text = f"{model['type']} {model['description']} {model['model_name']}".lower()
+    if any(token in text for token in ("coding", "tools", "agent")):
+        reasons.append("strong coding/workflow fit")
+    if any(token in text for token in ("reasoning", "thinking")):
+        reasons.append("strong reasoning fit")
+
+    compatibility_reason = model.get("compatibility_reason", "").lower()
+    if "gpu memory heuristics" in compatibility_reason:
+        reasons.append("comfortable local fit")
+    elif "cpu/unified-memory heuristics" in compatibility_reason:
+        reasons.append("good laptop fit")
+    elif model.get("cloud_only"):
+        reasons.append("cloud access available")
+
+    note = model.get("note", "").lower()
+    if "china-based" in note:
+        reasons.append("policy review may be needed")
+    else:
+        reasons.append("preferred origin weighting")
+
+    deduped: list[str] = []
+    for reason in reasons:
+        if reason not in deduped:
+            deduped.append(reason)
+    return " + ".join(deduped[:3])
+
+
+def model_matches_priority_rule(model: dict[str, Any], rule: dict[str, str]) -> bool:
+    model_name = model["model_name"].lower()
+    return any(token in model_name for token in rule["match"])
+
+
+def choose_priority_models(models: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    chosen_names: set[str] = set()
+    priority_models: list[dict[str, Any]] = []
+
+    for rule in PRIORITY_FAMILY_RULES:
+        candidates = [model for model in models if model_matches_priority_rule(model, rule)]
+        if not candidates:
+            continue
+        candidates.sort(
+            key=lambda item: (
+                fit_score(item),
+                item["model_name"],
+            ),
+            reverse=True,
+        )
+        top_candidates = candidates[:2] if rule["slot"] == "Reasoning" else candidates[:1]
+        for candidate in top_candidates:
+            if candidate["model_name"] in chosen_names:
+                continue
+            chosen_names.add(candidate["model_name"])
+            tagged = dict(candidate)
+            tagged["priority_slot"] = rule["slot"]
+            priority_models.append(tagged)
+
+    general_models = [model for model in models if model["model_name"] not in chosen_names]
+    return priority_models, general_models
+
+
+def mark_recommendations(priority_models: list[dict[str, Any]], general_models: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    priority_models = [dict(model) for model in priority_models]
+    general_models = [dict(model) for model in general_models]
+    if priority_models:
+        priority_models[0]["is_recommendation"] = True
+    if general_models:
+        general_models[0]["is_recommendation"] = True
+    return priority_models, general_models
+
+
+def make_markdown(
+    hardware: HardwareProfile,
+    priority_models: list[dict[str, Any]],
+    general_models: list[dict[str, Any]],
+    sources: list[str],
+) -> str:
+    generated_at = datetime.now().strftime("%Y-%m-%d %I:%M %p")
+    lines = [
+        "Subject: Compatible Ollama Models For This Laptop",
+        "",
+        f"Team,",
+        "",
+        f"Below is the current compatibility pull list for this laptop ({hardware.manufacturer} {hardware.model}, "
+        f"{hardware.total_ram_gb:.2f} GB RAM, {hardware.max_gpu_vram_gb:.2f} GB max detected GPU VRAM, "
+        f"{hardware.free_storage_gb:.2f} GB free on C:).",
+        "",
+        "Priority reasoning / coding / scheduled task models:",
+        "",
+        "| Focus | Family | Model Name | Version | Description | Link | Pull Command | Note |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    for model in priority_models:
+        pull_value = model["pull_command"]
+        if model["cloud_only"]:
+            pull_value = f"{model['pull_command']} ({model['run_command']})"
+        note_value = model.get("note", "")
+        if model.get("is_recommendation"):
+            note_value = f"**Recommendation** {note_value}".strip()
+        lines.append(
+            "| {focus} | {family} | {model_name} | {version} | {description} | {link} | {pull} | {note} |".format(
+                focus=model.get("priority_slot", ""),
+                family=model["family"],
+                model_name=model["model_name"],
+                version=model["version"],
+                description=model["description"],
+                link=model["link"],
+                pull=pull_value,
+                note=note_value,
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "General compatible models:",
+            "",
+            "| Family | Model Name | Version | Description | Link | Pull Command | Note |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    )
+
+    for model in general_models:
+        pull_value = model["pull_command"]
+        if model["cloud_only"]:
+            pull_value = f"{model['pull_command']} ({model['run_command']})"
+        note_value = model.get("note", "")
+        if model.get("is_recommendation"):
+            note_value = f"**Recommendation** {note_value}".strip()
+        lines.append(
+            "| {family} | {model_name} | {version} | {description} | {link} | {pull} | {note} |".format(
+                family=model["family"],
+                model_name=model["model_name"],
+                version=model["version"],
+                description=model["description"],
+                link=model["link"],
+                pull=pull_value,
+                note=note_value,
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "Notes:",
+            f"- Generated: {generated_at}",
+            f"- Hardware compatibility uses conservative local heuristics based on model artifact size, RAM, VRAM, and free storage.",
+            f"- Cloud-only models are listed because they are accessible through Ollama, but they are not local pulls.",
+            f"- Source pages used: {', '.join(sources)}",
+            "",
+            "Thanks,",
+            "AI Model Compatibility Check",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def build_model_rows(models: list[dict[str, Any]]) -> str:
+    rows = []
+    for model in models:
+        note = model.get("note", "")
+        note_style = "color:#C65D00;font-weight:700;" if note else "color:#5A6E87;"
+        if model.get("cloud_only"):
+            cloud_badge = '<div style="color:#8A5300;font-weight:700;">Cloud only / may incur cost</div>'
+        else:
+            cloud_badge = ""
+        if model.get("is_recommendation"):
+            note_html = '<div style="color:#B00020;font-weight:700;">Recommendation</div>'
+            if note:
+                note_html += f'<div style="{note_style}padding-top:4px;">{html.escape(note)}</div>'
+            if cloud_badge:
+                note_html += f'<div style="padding-top:4px;">{cloud_badge}</div>'
+        else:
+            note_html = html.escape(note)
+            if cloud_badge:
+                note_html = f"{note_html}<div style='padding-top:4px;'>{cloud_badge}</div>" if note_html else cloud_badge
+        if model["cloud_only"]:
+            link_html = f'<a href="{html.escape(model["link"])}" style="color:#0D4A8D;text-decoration:none;">Library</a>'
+            pull_html = (
+                f'<div>cloud-only</div><div style="padding-top:4px;color:#5A6E87;">'
+                f'{html.escape(model["run_command"])}</div>'
+            )
+        else:
+            link_html = f'<a href="{html.escape(model["link"])}" style="color:#0D4A8D;text-decoration:none;">Library</a>'
+            pull_html = (
+                f'<div style="font-family:Consolas,Menlo,monospace;">{html.escape(model["pull_command"])}</div>'
+                f'<div style="padding-top:4px;"><a href="https://ollama.com/library" '
+                f'style="color:#0D4A8D;text-decoration:none;">Pull via Ollama</a></div>'
+            )
+        rows.append(
+            f"""
+            <tr>
+              <td width="64" style="width:64px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:transparent;vertical-align:top;">&nbsp;</td>
+              <td width="80" style="width:80px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(model["family"])}</td>
+              <td width="132" style="width:132px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;"><strong>{html.escape(model["model_name"])}</strong></td>
+              <td width="62" style="width:62px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(model["version"])}</td>
+              <td width="360" style="width:360px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:18px;color:#1C2B40;vertical-align:top;word-break:normal;overflow-wrap:anywhere;">{html.escape(model["description"])}</td>
+              <td width="64" style="width:64px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{link_html}</td>
+              <td width="155" style="width:155px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{pull_html}</td>
+              <td width="115" style="width:115px;padding:10px 8px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;vertical-align:top;">{note_html}</td>
+            </tr>"""
+        )
+    return "".join(rows)
+
+
+def build_priority_model_rows(models: list[dict[str, Any]]) -> str:
+    rows = []
+    for model in models:
+        note = model.get("note", "")
+        note_style = "color:#C65D00;font-weight:700;" if note else "color:#5A6E87;"
+        if model.get("cloud_only"):
+            cloud_badge = '<div style="color:#8A5300;font-weight:700;">Cloud only / may incur cost</div>'
+        else:
+            cloud_badge = ""
+        if model.get("is_recommendation"):
+            note_html = '<div style="color:#B00020;font-weight:700;">Recommendation</div>'
+            if note:
+                note_html += f'<div style="{note_style}padding-top:4px;">{html.escape(note)}</div>'
+            if cloud_badge:
+                note_html += f'<div style="padding-top:4px;">{cloud_badge}</div>'
+        else:
+            note_html = html.escape(note)
+            if cloud_badge:
+                note_html = f"{note_html}<div style='padding-top:4px;'>{cloud_badge}</div>" if note_html else cloud_badge
+        if model["cloud_only"]:
+            link_html = f'<a href="{html.escape(model["link"])}" style="color:#0D4A8D;text-decoration:none;">Library</a>'
+            pull_html = (
+                f'<div>cloud-only</div><div style="padding-top:4px;color:#5A6E87;">'
+                f'{html.escape(model["run_command"])}</div>'
+            )
+        else:
+            link_html = f'<a href="{html.escape(model["link"])}" style="color:#0D4A8D;text-decoration:none;">Library</a>'
+            pull_html = (
+                f'<div style="font-family:Consolas,Menlo,monospace;">{html.escape(model["pull_command"])}</div>'
+                f'<div style="padding-top:4px;"><a href="https://ollama.com/library" '
+                f'style="color:#0D4A8D;text-decoration:none;">Pull via Ollama</a></div>'
+            )
+        rows.append(
+            f"""
+            <tr>
+              <td style="padding:10px 12px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(model.get("priority_slot", ""))}</td>
+              <td style="padding:10px 12px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(model["family"])}</td>
+              <td style="padding:10px 12px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;"><strong>{html.escape(model["model_name"])}</strong></td>
+              <td width="72" style="width:72px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(model["version"])}</td>
+              <td width="380" style="width:380px;padding:10px 12px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:18px;color:#1C2B40;vertical-align:top;word-break:normal;overflow-wrap:anywhere;">{html.escape(model["description"])}</td>
+              <td width="84" style="width:84px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{link_html}</td>
+              <td width="170" style="width:170px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{pull_html}</td>
+              <td width="130" style="width:130px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;vertical-align:top;">{note_html}</td>
+            </tr>"""
+        )
+    return "".join(rows)
+
+
+def build_recommendation_rows(models: list[dict[str, Any]]) -> str:
+    top_models = models[:3]
+    why_lookup = {
+        "qwen3:14b": (
+            "Best balanced choice",
+            "Best blend of inbox decision-making, coding, and day-to-day task processing.",
+        ),
+        "devstral:24b": (
+            "Best for coding workflows",
+            "Strongest option for code generation, debugging, agents, and automation-heavy workflows.",
+        ),
+        "magistral:24b": (
+            "Best pure reasoning alternative",
+            "Strong reasoning-focused option when you want analysis depth ahead of coding specialization.",
+        ),
+    }
+    rows = []
+    for index, model in enumerate(top_models, start=1):
+        best_for, why = why_lookup.get(
+            model["model_name"],
+            ("Strong fit", "High overall fit based on capability, compatibility, and workflow alignment."),
+        )
+        why_ranked = explain_fit(model)
+        pull_html = (
+            f'<div style="font-family:Consolas,Menlo,monospace;">{html.escape(model["pull_command"])}</div>'
+            if not model["cloud_only"]
+            else f'<div>{html.escape(model["run_command"])}</div>'
+        )
+        rows.append(
+            f"""
+            <tr>
+              <td width="52" style="width:52px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;font-weight:700;">{index}</td>
+              <td width="150" style="width:150px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;"><strong>{html.escape(model["model_name"])}</strong></td>
+              <td width="170" style="width:170px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{html.escape(best_for)}</td>
+              <td width="408" style="width:408px;padding:10px 12px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:18px;color:#1C2B40;vertical-align:top;overflow-wrap:anywhere;"><div>{html.escape(why)}</div><div style="padding-top:4px;color:#5A6E87;">Why ranked: {html.escape(why_ranked)}</div></td>
+              <td width="170" style="width:170px;padding:10px 10px;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:16px;color:#1C2B40;vertical-align:top;">{pull_html}</td>
+            </tr>"""
+        )
+    return "".join(rows)
+
+
+def build_email_html(
+    hardware: HardwareProfile,
+    priority_models: list[dict[str, Any]],
+    general_models: list[dict[str, Any]],
+    sources: list[str],
+    catalog_status: str,
+) -> tuple[str, str]:
+    generated_at = datetime.now().strftime("%Y-%m-%d %I:%M %p")
+    laptop_model_label = f"{hardware.manufacturer} {hardware.model}".strip()
+    subject = f"Compatible Ollama Models | {laptop_model_label}"
+    recommendation_table_html = build_recommendation_rows(priority_models)
+    priority_table_html = build_priority_model_rows(priority_models)
+    general_table_html = build_model_rows(general_models)
+    source_text = ", ".join(sources)
+    full_html = f"""<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
+<body bgcolor="#E8EEF7" style="margin:0;padding:20px 0;background-color:#E8EEF7;">
+  <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="background-color:#E8EEF7;border-collapse:collapse;">
+    <tr>
+      <td align="center" style="padding:18px 12px;">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="980" style="width:980px;max-width:980px;border-collapse:collapse;">
+          <tr>
+            <td style="background-color:#0D2B55;border-top:4px solid #C9A84C;padding:18px 22px 16px 22px;">
+              <div style="font-family:Segoe UI,Arial,sans-serif;font-size:10px;line-height:12px;font-weight:700;letter-spacing:0.18em;text-transform:uppercase;color:#C9A84C;">
+                AI Model Compatibility Check
+              </div>
+              <div style="padding-top:6px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:28px;font-weight:700;color:#FFFFFF;">
+                Compatible Ollama Models
+              </div>
+              <div style="padding-top:8px;font-family:Segoe UI,Arial,sans-serif;font-size:13px;line-height:18px;color:#D7E3F4;">
+                {html.escape(hardware.manufacturer)} {html.escape(hardware.model)} | {hardware.total_ram_gb:.2f} GB RAM | {hardware.max_gpu_vram_gb:.2f} GB max GPU VRAM | {hardware.free_storage_gb:.2f} GB free on C:
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:14px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #D0DAE8;background-color:#FFFFFF;">
+                <tr>
+                  <td style="padding:18px 20px 10px 20px;font-family:Segoe UI,Arial,sans-serif;">
+                    <div style="font-size:11px;line-height:14px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Run Summary</div>
+                    <div style="padding-top:12px;font-size:13px;line-height:18px;color:#1C2B40;">
+                      <strong>Priority Models:</strong> {len(priority_models)}&nbsp;&nbsp;|&nbsp;&nbsp;
+                      <strong>General Models:</strong> {len(general_models)}&nbsp;&nbsp;|&nbsp;&nbsp;
+                      <strong>Cloud Entries:</strong> {sum(1 for model in (priority_models + general_models) if model["cloud_only"])}&nbsp;&nbsp;|&nbsp;&nbsp;
+                      <strong>Generated:</strong> {html.escape(generated_at)}
+                    </div>
+                    <div style="padding-top:8px;font-size:13px;line-height:18px;color:#1C2B40;">
+                      Conservative compatibility filtering uses artifact size, RAM, VRAM, and free storage.
+                    </div>
+                    <div style="padding-top:8px;font-size:12px;line-height:18px;color:#5A6E87;">
+                      <strong>Ranking profile:</strong> {html.escape(PROFILE_LABELS.get(PROFILE_MODE, PROFILE_MODE))}
+                    </div>
+                    <div style="padding-top:8px;font-size:12px;line-height:18px;color:#5A6E87;">
+                      <strong>Catalog source:</strong> {html.escape(catalog_status)}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:14px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #D0DAE8;background-color:#FFFFFF;margin-bottom:12px;">
+                <tr>
+                  <td style="padding:18px 20px 10px 20px;font-family:Segoe UI,Arial,sans-serif;">
+                    <div style="padding-top:4px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;font-weight:700;color:#C9A84C;">Recommended starting points...</div>
+                    <div style="padding-top:8px;font-size:12px;line-height:18px;color:#5A6E87;">Best initial picks for a mix of inbox decision-making, coding, and scheduled-task processing.</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:0 20px 16px 20px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;">
+                      <tr>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Rank</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Model</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Best For</td>
+                        <td style="padding:8px 12px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Why</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Pull Command</td>
+                      </tr>
+                      {recommendation_table_html}
+                    </table>
+                    <div style="margin-top:12px;padding:10px 12px;border:1px solid #E3EAF5;background-color:#F6F9FC;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:18px;color:#48627F;">
+                      <strong>Fit = model capability + hardware compatibility + preference weighting + use-case alignment</strong>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:2px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #D0DAE8;background-color:#FFFFFF;margin-bottom:12px;">
+                <tr>
+                  <td style="padding:18px 20px 10px 20px;font-family:Segoe UI,Arial,sans-serif;">
+                    <div style="padding-top:4px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;font-weight:700;color:#0D2B55;">Priority reasoning, coding, and scheduled-task models...</div>
+                    <div style="padding-top:8px;font-size:12px;line-height:18px;color:#5A6E87;">Higher-fit models for heavier reasoning, coding, and automation-oriented workloads.</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:0 20px 16px 20px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;table-layout:fixed;">
+                      <colgroup>
+                        <col style="width:82px;">
+                        <col style="width:92px;">
+                        <col style="width:120px;">
+                        <col style="width:72px;">
+                        <col style="width:320px;">
+                        <col style="width:84px;">
+                        <col style="width:170px;">
+                        <col style="width:130px;">
+                      </colgroup>
+                      <tr>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Focus</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Family</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Model Name</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Version</td>
+                        <td style="padding:8px 12px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Description</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Link</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Pull Command</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Note</td>
+                      </tr>
+                      {priority_table_html}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:2px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #D0DAE8;background-color:#FFFFFF;margin-bottom:12px;">
+                <tr>
+                  <td style="padding:18px 20px 10px 20px;font-family:Segoe UI,Arial,sans-serif;">
+                    <div style="padding-top:4px;font-family:Georgia,'Times New Roman',serif;font-size:22px;line-height:26px;font-weight:700;color:#0D2B55;">General compatible models...</div>
+                    <div style="padding-top:8px;font-size:12px;line-height:18px;color:#5A6E87;">Broader set of compatible models that still fit the laptop well for general assistant, analysis, and utility work.</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:0 20px 16px 20px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;table-layout:fixed;">
+                      <colgroup>
+                        <col style="width:64px;">
+                        <col style="width:80px;">
+                        <col style="width:132px;">
+                        <col style="width:62px;">
+                        <col style="width:360px;">
+                        <col style="width:64px;">
+                        <col style="width:155px;">
+                        <col style="width:115px;">
+                      </colgroup>
+                      <tr>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:transparent;">Focus</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Family</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Model Name</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Version</td>
+                        <td style="padding:8px 12px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Description</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Link</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Pull Command</td>
+                        <td style="padding:8px 10px;border-top:1px solid #D9E3F1;border-bottom:1px solid #D9E3F1;font-family:Segoe UI,Arial,sans-serif;font-size:11px;line-height:13px;letter-spacing:0.08em;text-transform:uppercase;color:#47658D;">Note</td>
+                      </tr>
+                      {general_table_html}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding-top:2px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #D0DAE8;background-color:#FFFFFF;">
+                <tr>
+                  <td style="padding:14px 20px;font-family:Segoe UI,Arial,sans-serif;font-size:12px;line-height:18px;color:#5A6E87;">
+                    Source pages used: {html.escape(source_text)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+    return subject, full_html
+
+
+def send_via_outlook(html_body: str, subject: str, recipients: list[str], mode: str) -> None:
+    try:
+        import win32com.client  # type: ignore
+    except ImportError as exc:
+        raise SystemExit("pywin32 is required to send Outlook email. Install it with: pip install pywin32") from exc
+
+    outlook = win32com.client.Dispatch("Outlook.Application")
+    mail = outlook.CreateItem(0)
+    mail.To = "; ".join(recipients)
+    mail.Subject = subject
+    mail.BodyFormat = 2
+    mail.HTMLBody = html_body
+    if mode == "draft":
+        mail.Save()
+        print("Saved Outlook draft.")
+    else:
+        mail.Send()
+        print("Sent Outlook email.")
+
+
+def main() -> int:
+    try:
+        hardware = detect_hardware()
+    except subprocess.CalledProcessError as exc:
+        print("Hardware detection failed. This script needs Windows PowerShell access to CIM data.", file=sys.stderr)
+        print(exc.stderr, file=sys.stderr)
+        return 1
+
+    models, sources, catalog_status = load_models()
+    compatible_models = filter_compatible_models(hardware, models)
+    priority_models, general_models = choose_priority_models(compatible_models)
+
+    if not compatible_models:
+        print("No compatible models were found for the configured families.", file=sys.stderr)
+        return 1
+
+    priority_models.sort(key=lambda item: (fit_score(item), item["model_name"]), reverse=True)
+    general_models.sort(
+        key=lambda item: (
+            fit_score(item),
+            item["model_name"],
+        ),
+        reverse=True,
+    )
+    priority_models, general_models = mark_recommendations(priority_models, general_models)
+
+    output_dir = Path(__file__).resolve().parent
+    md_path = output_dir / OUTPUT_MD
+    html_path = output_dir / OUTPUT_HTML
+
+    markdown_text = make_markdown(hardware, priority_models, general_models, sources)
+    subject, html_text = build_email_html(hardware, priority_models, general_models, sources, catalog_status)
+
+    md_path.write_text(markdown_text, encoding="utf-8")
+    html_path.write_text(html_text, encoding="utf-8")
+
+    print(f"Created: {md_path}")
+    print(f"Created: {html_path}")
+    print("")
+    print("Priority models:")
+    for model in priority_models:
+        suffix = " [cloud]" if model["cloud_only"] else ""
+        print(f" - {model['model_name']}{suffix} | fit={fit_score(model):.2f}")
+
+    print("")
+    print("General models:")
+    for model in general_models:
+        suffix = " [cloud]" if model["cloud_only"] else ""
+        print(f" - {model['model_name']}{suffix} | fit={fit_score(model):.2f}")
+
+    recipients = [item.strip() for item in EMAIL_RECIPIENTS if item.strip()]
+    mode = SEND_MODE.lower().strip()
+    if mode not in {"draft", "send"}:
+        raise SystemExit('SEND_MODE must be "send" or "draft".')
+    if not recipients:
+        raise SystemExit("No email recipients configured.")
+
+    print("")
+    print(f"Outlook delivery mode: {mode}")
+    print(f"Recipients: {'; '.join(recipients)}")
+    send_via_outlook(html_text, subject, recipients, mode)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
