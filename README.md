@@ -29,12 +29,8 @@ This repository serves as a working hub for experiments, reusable utilities, pro
 | `Antigravity/` | Dedicated project workspace |
 | `Claude_Cowork/` | AI collaboration workspace and supporting files |
 | `autonmous-agents/` | Agent workflow experiments and supporting assets |
-| `Keystone_Craftworks/` | Dedicated project workspace |
 | `github-repo/` | Public-ready project staging and GitHub push utilities |
 | `github-repo-stg/` | Additional staging area for GitHub-bound content |
-| `Temp/` | Temporary files and local clone working area |
-| `(-) Archive/` | Archived material kept for reference |
-| `(-) BACKUPS/` | Backup copies and recovery assets |
 
 ## Featured Work Areas
 
