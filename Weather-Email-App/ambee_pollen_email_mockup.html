@@ -1,0 +1,328 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weather + Pollen Mockup</title>
+  <style>
+    body {
+      margin: 0;
+      background: #e8eef7;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #17345e;
+    }
+    .wrap {
+      width: 1120px;
+      margin: 12px 0 24px 12px;
+    }
+    .header {
+      background: #0d2b55;
+      color: #fff;
+      border-radius: 18px;
+      padding: 18px 22px 16px;
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 24px;
+    }
+    .title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 34px;
+      line-height: 1.1;
+      color: #c9a84c;
+      font-weight: 700;
+      margin: 0;
+    }
+    .sub {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 1.45;
+      color: #d8e3f2;
+    }
+    .stats {
+      align-self: start;
+      padding-top: 2px;
+    }
+    .stat-label {
+      font-family: Georgia, "Times New Roman", serif;
+      color: #c9a84c;
+      font-size: 18px;
+      font-weight: 700;
+      margin: 0 0 4px;
+    }
+    .stat-value {
+      color: #fff;
+      font-size: 28px;
+      font-weight: 700;
+      margin: 0 0 12px;
+    }
+    .tiles {
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .tile {
+      background: #1a3f73;
+      color: #fff;
+      border-radius: 18px;
+      padding: 16px 18px 14px;
+      min-height: 292px;
+      box-sizing: border-box;
+    }
+    .tile-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+    }
+    .tile-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .report-btn {
+      border: 1px solid #7594c0;
+      border-radius: 14px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: #e9f1ff;
+    }
+    .zip {
+      margin-top: 12px;
+      color: #c8d7ef;
+      font-size: 12px;
+    }
+    .place {
+      margin-top: 3px;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .hero {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      align-items: center;
+    }
+    .temp {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 64px;
+      line-height: 0.95;
+      font-weight: 700;
+    }
+    .cond {
+      margin-top: 6px;
+      font-size: 21px;
+      color: #f3f7ff;
+    }
+    .icon {
+      text-align: center;
+      font-size: 54px;
+      line-height: 1;
+    }
+    .meta {
+      margin-top: 14px;
+      border-top: 1px solid #496a9c;
+      padding-top: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #c8d7ef;
+    }
+    .meta strong {
+      color: #fff;
+    }
+    .forecast {
+      margin-top: 12px;
+      background: #fff;
+      border: 1px solid #d5e0ee;
+      border-radius: 18px;
+      padding: 14px 0 8px;
+    }
+    .forecast h2 {
+      margin: 0;
+      padding: 0 16px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      color: #c9a84c;
+    }
+    .forecast .loc {
+      padding: 4px 16px 0;
+      color: #667c9a;
+      font-size: 13px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+    }
+    th {
+      text-align: left;
+      background: #f5f8fd;
+      color: #47658d;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 10px 12px;
+      border-top: 1px solid #d9e3f1;
+      border-bottom: 1px solid #d9e3f1;
+    }
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #d9e3f1;
+      font-size: 13px;
+      color: #475569;
+    }
+    td:first-child {
+      font-weight: 700;
+      color: #1f3f6e;
+    }
+    .strong {
+      font-weight: 700;
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1 class="title">Today's Weather Outlook</h1>
+        <div class="sub">Friday, March 27, 2026 at 1:10 PM</div>
+        <div class="sub">Three weather cards below link to the full forecast page for each ZIP code.</div>
+      </div>
+      <div class="stats">
+        <p class="stat-label">Humidity Level</p>
+        <p class="stat-value">42%</p>
+        <p class="stat-label">Pollen Count</p>
+        <p class="stat-value">High</p>
+      </div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="tile-top">
+          <div class="tile-title">Weather</div>
+          <div class="report-btn">Open Report</div>
+        </div>
+        <div class="zip">10001</div>
+        <div class="place">Example City, MA</div>
+        <div class="hero">
+          <div>
+            <div class="temp">42F</div>
+            <div class="cond">Overcast</div>
+          </div>
+          <div class="icon">â˜</div>
+        </div>
+        <div class="meta">
+          Feels like <strong>38F</strong> Â· Wind <strong>16 mph</strong><br>
+          H: <strong>51F</strong> Â· L: <strong>31F</strong><br>
+          Humidity <strong>42%</strong> Â· Precip <strong>75%</strong><br>
+          Sunrise <strong>6:35 AM</strong> Â· Sunset <strong>7:04 PM</strong><br>
+          Pollen <strong>High</strong>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-top">
+          <div class="tile-title">Weather</div>
+          <div class="report-btn">Open Report</div>
+        </div>
+        <div class="zip">30301</div>
+        <div class="place">Malden, MA</div>
+        <div class="hero">
+          <div>
+            <div class="temp">43F</div>
+            <div class="cond">Cloudy</div>
+          </div>
+          <div class="icon">â˜</div>
+        </div>
+        <div class="meta">
+          Feels like <strong>39F</strong> Â· Wind <strong>15 mph</strong><br>
+          H: <strong>51F</strong> Â· L: <strong>31F</strong><br>
+          Humidity <strong>45%</strong> Â· Precip <strong>68%</strong><br>
+          Sunrise <strong>6:34 AM</strong> Â· Sunset <strong>7:04 PM</strong><br>
+          Pollen <strong>High</strong>
+        </div>
+      </div>
+
+      <div class="tile">
+        <div class="tile-top">
+          <div class="tile-title">Weather</div>
+          <div class="report-btn">Open Report</div>
+        </div>
+        <div class="zip">60601</div>
+        <div class="place">Hightstown, NJ</div>
+        <div class="hero">
+          <div>
+            <div class="temp">52F</div>
+            <div class="cond">Cloudy</div>
+          </div>
+          <div class="icon">â˜</div>
+        </div>
+        <div class="meta">
+          Feels like <strong>48F</strong> Â· Wind <strong>14 mph</strong><br>
+          H: <strong>69F</strong> Â· L: <strong>44F</strong><br>
+          Humidity <strong>53%</strong> Â· Precip <strong>4%</strong><br>
+          Sunrise <strong>6:49 AM</strong> Â· Sunset <strong>7:17 PM</strong><br>
+          Pollen <strong>Medium</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="forecast">
+      <h2>10-Day Forecast</h2>
+      <div class="loc">Primary location: Example City, MA (10001)</div>
+      <table>
+        <thead>
+          <tr>
+            <th>Day</th>
+            <th>Sky</th>
+            <th>Conditions</th>
+            <th>High</th>
+            <th>Low</th>
+            <th>Rain</th>
+            <th>Sunrise</th>
+            <th>Sunset</th>
+            <th>Pollen</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Fri</td>
+            <td>â˜‚</td>
+            <td>Light drizzle</td>
+            <td class="strong">51F</td>
+            <td>31F</td>
+            <td>75%</td>
+            <td>6:35 AM</td>
+            <td>7:04 PM</td>
+            <td>High</td>
+          </tr>
+          <tr>
+            <td>Sat</td>
+            <td>â„</td>
+            <td>Snow</td>
+            <td class="strong">36F</td>
+            <td>26F</td>
+            <td>2%</td>
+            <td>6:33 AM</td>
+            <td>7:05 PM</td>
+            <td>High</td>
+          </tr>
+          <tr>
+            <td>Sun</td>
+            <td>â˜</td>
+            <td>Cloudy</td>
+            <td class="strong">49F</td>
+            <td>29F</td>
+            <td>2%</td>
+            <td>6:31 AM</td>
+            <td>7:06 PM</td>
+            <td>Medium</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
+
+
