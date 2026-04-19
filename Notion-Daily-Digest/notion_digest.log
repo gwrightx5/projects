@@ -1,0 +1,37 @@
+﻿2026-04-14 17:24:12,317 [INFO] =======================================================
+2026-04-14 17:24:12,327 [INFO] NOTION DAILY DIGEST
+2026-04-14 17:24:12,331 [INFO]   Tuesday, April 14, 2026  05:24 PM
+2026-04-14 17:24:12,333 [INFO] =======================================================
+2026-04-14 17:24:12,335 [INFO] Initializing AI provider...
+2026-04-14 17:24:12,337 [WARNING] No AI providers configured -- briefing will be skipped.
+2026-04-14 17:24:12,339 [INFO] Fetching database: Task Manager (YOUR_NOTION_DATABASE_ID_HERE)
+2026-04-14 17:24:14,186 [INFO]   32 pages retrieved
+2026-04-14 17:24:14,190 [INFO]   16 open, 16 done
+2026-04-14 17:24:14,192 [INFO] Total: 32 tasks | 16 open | 2 overdue
+2026-04-14 17:24:14,194 [INFO] Generating AI briefing...
+2026-04-14 17:24:14,197 [INFO] Generating AI action recommendations...
+2026-04-14 17:24:14,200 [INFO] Building HTML email...
+2026-04-14 17:24:14,203 [INFO] Sending via Outlook (send mode)...
+2026-04-14 17:24:14,263 [INFO] Email sent: Notion Digest â€” Tuesday April 14, 2026  Â·  05:24 PM
+2026-04-14 17:24:14,330 [INFO] Done.
+2026-04-14 17:24:14,333 [INFO] =======================================================
+2026-04-15 07:52:38,303 [INFO] =======================================================
+2026-04-15 07:52:38,343 [INFO] NOTION DAILY DIGEST
+2026-04-15 07:52:38,346 [INFO]   Wednesday, April 15, 2026  07:52 AM
+2026-04-15 07:52:38,349 [INFO] =======================================================
+2026-04-15 07:52:38,352 [INFO] Initializing AI provider...
+2026-04-15 07:52:38,357 [WARNING] No AI providers configured -- briefing will be skipped.
+2026-04-15 07:52:38,360 [INFO] Fetching database: Task Manager (YOUR_NOTION_DATABASE_ID_HERE)
+2026-04-15 07:52:39,388 [INFO]   32 pages retrieved
+2026-04-15 07:52:39,427 [INFO]   16 open, 16 done
+2026-04-15 07:52:39,430 [INFO] Total: 32 tasks | 16 open | 2 overdue
+2026-04-15 07:52:39,433 [INFO] Generating AI briefing...
+2026-04-15 07:52:39,436 [INFO] Generating AI action recommendations...
+2026-04-15 07:52:39,440 [INFO] Building HTML email...
+2026-04-15 07:52:39,443 [INFO] Checking for firing reminders...
+2026-04-15 07:52:39,461 [INFO] No reminders firing in the next window -- no alert email sent.
+2026-04-15 07:52:39,466 [INFO] Sending digest via Outlook (send mode)...
+2026-04-15 07:52:39,581 [INFO] Email sent: Notion Digest â€” Wednesday April 15, 2026  Â·  07:52 AM
+2026-04-15 07:52:39,589 [INFO] Done.
+2026-04-15 07:52:39,595 [INFO] =======================================================
+
