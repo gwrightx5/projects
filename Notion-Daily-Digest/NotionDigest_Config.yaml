@@ -1,0 +1,74 @@
+recipient_email: "your_email@example.com"
+send_mode: "send"
+reminder_lookahead_mins: 60
+reminder_send_mode: "send"
+
+keys:
+  notion: "YOUR_NOTION_API_KEY"
+  groq:
+    - "YOUR_GROQ_API_KEY"
+  openrouter:
+    - "YOUR_OPENROUTER_API_KEY"
+  google: []
+  nvidia: []
+
+providers:
+  groq: true
+  openrouter: true
+  google: false
+  nvidia: false
+
+models:
+  groq_model: "llama-3.3-70b-versatile"
+  openrouter_model: "meta-llama/llama-3.3-70b-instruct:free"
+  google_model: "gemini-2.0-flash-lite"
+  nvidia_model: "meta/llama-4-maverick-17b-128e-instruct"
+
+logging:
+  enabled: true
+  directory: "LOGS"
+  file_name: "notion_digest.log"
+
+default_database:
+  id: " "
+  label: " "
+
+default_database_config:
+  display_mode: "task_list"
+  only_open: true
+  include_statuses: []
+  exclude_statuses: []
+  include_priorities: []
+  due_window_days: null
+  include_overdue_only: false
+  max_items: 25
+  sort_by: "due"
+  sort_order: "asc"
+
+database_configs:
+  - id: " "
+    label: " "
+    max_items: 100
+  - id: " "
+    label: " "
+    exclude_statuses:
+      - " "
+      - " "
+    max_items: 20
+    sort_by: "status"
+  - id: " "
+    label: " "
+    display_mode: "task_summary"
+    exclude_statuses:
+      - "Archived"
+    sort_by: "priority"
+  - id: " "
+    label: " "
+    display_mode: "task_summary"
+  - id: " "
+    label: " "
+    display_mode: "task_summary"
+    exclude_statuses:
+      - "Audio Complete"
+    max_items: 20
+    sort_by: "status"

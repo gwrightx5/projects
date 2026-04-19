@@ -1,97 +1,206 @@
-"""
-NotionDailyDigest.py
---------------------
-Pulls all tasks from your Notion databases, analyzes them with AI,
-and sends a polished HTML Daily Digest to yourself via Outlook win32com.
-
-Sections in the email:
-  - Task Table     : All open tasks grouped by database, with status/due date/priority
-  - AI Briefing    : Smart summary of what needs attention today
-  - Action Items   : Overdue, due today, due this week
-  - By Database    : Per-database breakdown with progress bars
-  - Completed      : Tasks closed in the last 24 hours
-
-Requirements:
-    pip install pywin32 requests
-
-Run manually:   python NotionDailyDigest.py
-Scheduled:      Set via Windows Task Scheduler
-NOTE: Outlook desktop must be open and signed in when this runs.
-"""
+# =============================================================================
+# Notion Daily Digest
+# =============================================================================
+# Script Name: NotionDailyDigest.py
+# Version Description: Shareable Notion digest generator with YAML-based
+#                      configuration, per-database filtering, AI briefing,
+#                      and Outlook HTML email output.
+# Version: 4.0
+# Created: Gernette Wright
+# Date: 04-19-26
+#
+# Description:
+#   This script pulls tasks from one or more Notion databases, applies
+#   per-database display and filter rules, generates AI-assisted summaries,
+#   and builds a polished HTML digest for Outlook delivery.
+#
+# Usage:
+#   - Run directly on a Windows machine:
+#       python NotionDailyDigest.py
+#   - Configure API keys, providers, and database behavior in
+#       NotionDigest_Config.yaml
+#   - Outlook desktop must be open and signed in when email sending is used
+#
+# SPDX-License-Identifier: MIT
+#
+# Copyright (c) 2026 Gernette Wright
+#
+# This file is part of a repository that uses a split-license model:
+# - Source code is licensed under the MIT License
+# - Documentation and non-code assets are licensed under CC BY 4.0
+#
+# See LICENSE, LICENSE-MIT, and LICENSE-CC-BY-4.0 for details.
 
 import win32com.client
 import requests
 import json
 import logging
 import sys
+import yaml
 from pathlib import Path
 from datetime import datetime, timedelta
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # CONFIGURATION
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
-# Your Notion integration key
-NOTION_API_KEY = "YOUR_NOTION_API_KEY_HERE"
+BASE_DIR = Path(__file__).parent
+CONFIG_FILE = BASE_DIR / "NotionDigest_Config.yaml"
 
-# Add as many database IDs as you want -- script will pull all of them.
-# Get the ID from the URL of each Notion database:
-#   notion.so/workspace/DATABASE_ID_HERE?v=...
-NOTION_DATABASE_IDS = [
-    "YOUR_NOTION_DATABASE_ID_HERE",   # Example task database
-    # "add-another-database-id-here",
-    # "and-another-one-here",
-]
-
-# Optional: give friendly names to your databases.
-# If a database ID isn't listed here, the script uses Notion's title.
-DATABASE_LABELS = {
-    "YOUR_NOTION_DATABASE_ID_HERE": "Task Manager",
+DEFAULT_DATABASE = {
+    "id": "",
+    "label": "Default Database",
 }
 
-# Email recipient (sends to yourself)
-RECIPIENT_EMAIL = ""        # Leave blank to send to the logged-in Outlook account
-SEND_MODE       = "send"    # "send" to deliver immediately, "draft" to save to Drafts
+DEFAULT_DATABASE_CONFIG = {
+    "display_mode": "task_list",
+    "only_open": True,
+    "include_statuses": [],
+    "exclude_statuses": [],
+    "include_priorities": [],
+    "due_window_days": None,
+    "include_overdue_only": False,
+    "max_items": 25,
+    "sort_by": "due",
+    "sort_order": "asc",
+}
 
-# Reminder alerts -- sent as a separate Outlook email when a task reminder fires
-REMINDER_LOOKAHEAD_MINS = 60    # Fire reminder email if reminder is within this many minutes
-REMINDER_SEND_MODE      = "send" # "send" or "draft" -- can differ from main digest
+DEFAULT_CONFIG = {
+    "recipient_email": "",
+    "send_mode": "send",
+    "reminder_lookahead_mins": 60,
+    "reminder_send_mode": "send",
+    "keys": {
+        "notion": "",
+        "groq": [],
+        "openrouter": [],
+        "google": [],
+        "nvidia": [],
+    },
+    "providers": {
+        "groq": True,
+        "openrouter": True,
+        "google": False,
+        "nvidia": False,
+    },
+    "models": {
+        "groq_model": "llama-3.3-70b-versatile",
+        "openrouter_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "google_model": "gemini-2.0-flash-lite",
+        "nvidia_model": "meta/llama-4-maverick-17b-128e-instruct",
+    },
+    "default_database": DEFAULT_DATABASE,
+    "default_database_config": DEFAULT_DATABASE_CONFIG,
+    "database_configs": [],
+    "logging": {
+        "enabled": True,
+        "directory": "LOGS",
+        "file_name": "notion_digest.log",
+    },
+}
 
-# AI provider (uses same multi-provider pattern as your existing scripts)
-API_KEYS_FILE    = Path(__file__).parent / "apikeys.txt"
-PROVIDER_GROQ    = True
-PROVIDER_OPENROUTER = True
-PROVIDER_GOOGLE  = False
-PROVIDER_NVIDIA  = False
 
-GROQ_API_KEY     = "YOUR_GROQ_API_KEY_HERE"
-GROQ_MODEL       = "llama-3.3-70b-versatile"
-GROQ_URL         = "https://api.groq.com/openai/v1/chat/completions"
+def load_runtime_config() -> dict:
+    if not CONFIG_FILE.exists():
+        return dict(DEFAULT_CONFIG)
+    try:
+        loaded = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            return dict(DEFAULT_CONFIG)
+    except Exception:
+        return dict(DEFAULT_CONFIG)
 
-OPENROUTER_API_KEY = "YOUR_OPENROUTER_API_KEY_HERE"
-OPENROUTER_MODEL   = "meta-llama/llama-3.3-70b-instruct:free"
-OPENROUTER_URL     = "https://openrouter.ai/api/v1/chat/completions"
+    config = dict(DEFAULT_CONFIG)
+    for key, value in loaded.items():
+        if isinstance(value, dict) and isinstance(config.get(key), dict):
+            merged = dict(config[key])
+            merged.update(value)
+            config[key] = merged
+        else:
+            config[key] = value
+    return config
 
-GOOGLE_API_KEY   = "YOUR_GOOGLE_API_KEY_HERE"
-GOOGLE_MODEL     = "gemini-2.0-flash-lite"
-GOOGLE_URL       = "https://generativelanguage.googleapis.com/v1beta/models"
 
-NVIDIA_API_KEY   = "YOUR_NVIDIA_API_KEY_HERE"
-NVIDIA_MODEL     = "meta/llama-4-maverick-17b-128e-instruct"
-NVIDIA_URL       = "https://integrate.api.nvidia.com/v1/chat/completions"
+def load_key_sections(config: dict) -> dict:
+    raw_keys = config.get("keys") or {}
+    sections = {"NOTION": [], "NVIDIA": [], "GOOGLE": [], "GROQ": [], "OPENROUTER": []}
+    key_map = {
+        "NOTION": raw_keys.get("notion"),
+        "GROQ": raw_keys.get("groq"),
+        "OPENROUTER": raw_keys.get("openrouter"),
+        "GOOGLE": raw_keys.get("google"),
+        "NVIDIA": raw_keys.get("nvidia"),
+    }
+    for section_name, value in key_map.items():
+        if isinstance(value, list):
+            sections[section_name] = [str(item).strip() for item in value if str(item).strip()]
+        elif isinstance(value, str) and value.strip():
+            sections[section_name] = [value.strip()]
+    return sections
+
+
+def first_key(section_name: str, fallback: str = "") -> str:
+    values = API_KEY_SECTIONS.get(section_name, [])
+    if values:
+        return values[0]
+    return fallback
+
+
+RUNTIME_CONFIG = load_runtime_config()
+API_KEY_SECTIONS = load_key_sections(RUNTIME_CONFIG)
+
+NOTION_API_KEY = first_key("NOTION", "")
+NOTION_DATABASE_CONFIGS = RUNTIME_CONFIG.get("database_configs") or []
+DEFAULT_DATABASE_ENTRY = RUNTIME_CONFIG.get("default_database") or dict(DEFAULT_DATABASE)
+DEFAULT_DATABASE_ENTRY_CONFIG = RUNTIME_CONFIG.get("default_database_config") or dict(DEFAULT_DATABASE_CONFIG)
+
+# Email recipient
+RECIPIENT_EMAIL = str(RUNTIME_CONFIG.get("recipient_email") or "")
+SEND_MODE = str(RUNTIME_CONFIG.get("send_mode") or "send").strip().lower()
+
+# Reminder alerts are currently disabled for this digest.
+REMINDER_LOOKAHEAD_MINS = int(RUNTIME_CONFIG.get("reminder_lookahead_mins", 60) or 60)
+REMINDER_SEND_MODE = str(RUNTIME_CONFIG.get("reminder_send_mode") or "send").strip().lower()
+
+# AI provider configuration
+_PROVIDERS = RUNTIME_CONFIG.get("providers") or {}
+_MODELS = RUNTIME_CONFIG.get("models") or {}
+PROVIDER_GROQ = bool(_PROVIDERS.get("groq", True))
+PROVIDER_OPENROUTER = bool(_PROVIDERS.get("openrouter", True))
+PROVIDER_GOOGLE = bool(_PROVIDERS.get("google", False))
+PROVIDER_NVIDIA = bool(_PROVIDERS.get("nvidia", False))
+
+GROQ_API_KEY = first_key("GROQ", "")
+GROQ_MODEL = str(_MODELS.get("groq_model") or "llama-3.3-70b-versatile")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+OPENROUTER_API_KEY = first_key("OPENROUTER", "")
+OPENROUTER_MODEL = str(_MODELS.get("openrouter_model") or "meta-llama/llama-3.3-70b-instruct:free")
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+GOOGLE_API_KEY = first_key("GOOGLE", "")
+GOOGLE_MODEL = str(_MODELS.get("google_model") or "gemini-2.0-flash-lite")
+GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+NVIDIA_API_KEY = first_key("NVIDIA", "")
+NVIDIA_MODEL = str(_MODELS.get("nvidia_model") or "meta/llama-4-maverick-17b-128e-instruct")
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 
 # Logging
-LOG_FILE    = Path(__file__).parent / "notion_digest.log"
-LOG_ENABLED = True
+_LOGGING = RUNTIME_CONFIG.get("logging") or {}
+LOG_ENABLED = bool(_LOGGING.get("enabled", True))
+LOGS_DIR = BASE_DIR / str(_LOGGING.get("directory") or "LOGS")
+LOG_FILE = LOGS_DIR / str(_LOGGING.get("file_name") or "notion_digest.log")
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # LOGGING
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 handlers = []
 if LOG_ENABLED:
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
     handlers.append(logging.FileHandler(LOG_FILE, encoding="utf-8"))
 handlers.append(logging.StreamHandler(sys.stdout))
 if hasattr(sys.stdout, "reconfigure"):
@@ -107,26 +216,14 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # AI PROVIDER MANAGER  (mirrors your MultiProviderManager)
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 class MultiProviderManager:
     def __init__(self):
-        file_keys = {"NVIDIA": [], "GOOGLE": [], "GROQ": [], "OPENROUTER": []}
-        current_section = None
-        if API_KEYS_FILE.exists():
-            for line in API_KEYS_FILE.read_text(encoding="utf-8").splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if line.startswith("[") and line.endswith("]"):
-                    current_section = line[1:-1].upper()
-                elif current_section and current_section in file_keys:
-                    file_keys[current_section].append(line)
-
         def get_keys(section, fallback):
-            return file_keys.get(section) or ([fallback] if fallback and "YOUR_" not in fallback else [])
+            return API_KEY_SECTIONS.get(section) or ([fallback] if fallback and "YOUR_" not in fallback else [])
 
         self.providers = []
         if PROVIDER_GROQ:
@@ -179,15 +276,18 @@ class MultiProviderManager:
                     return self._call_openai_style(url, key, model, system, user, max_tokens)
             except requests.exceptions.HTTPError as e:
                 status = e.response.status_code if e.response is not None else "?"
-                log.warning(f"  {name} returned {status}, trying next provider...")
+                if status == 429:
+                    log.warning(f"  {name} returned 429 (rate limited), trying next provider...")
+                else:
+                    log.warning(f"  {name} returned {status}, trying next provider...")
             except Exception as e:
                 log.warning(f"  {name} error: {e}, trying next provider...")
         raise RuntimeError("All enabled AI providers failed.")
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # NOTION API HELPERS
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 NOTION_HEADERS = {
     "Authorization": f"Bearer {NOTION_API_KEY}",
@@ -196,10 +296,10 @@ NOTION_HEADERS = {
 }
 
 
-def notion_get_database_title(database_id: str) -> str:
+def notion_get_database_title(database_id: str, fallback_label: str = "") -> str:
     """Fetch the human-readable title of a Notion database."""
-    if database_id in DATABASE_LABELS:
-        return DATABASE_LABELS[database_id]
+    if fallback_label:
+        return fallback_label
     try:
         r = requests.get(
             f"https://api.notion.com/v1/databases/{database_id}",
@@ -213,6 +313,105 @@ def notion_get_database_title(database_id: str) -> str:
     except Exception as e:
         log.warning(f"Could not fetch title for {database_id}: {e}")
     return database_id
+
+
+def normalize_database_configs() -> list:
+    """Normalize per-database config entries and fill safe defaults."""
+    base_defaults = dict(DEFAULT_DATABASE_CONFIG)
+    if isinstance(DEFAULT_DATABASE_ENTRY_CONFIG, dict):
+        base_defaults.update(DEFAULT_DATABASE_ENTRY_CONFIG)
+
+    raw_entries = list(NOTION_DATABASE_CONFIGS)
+    if not raw_entries:
+        default_entry = {}
+        if isinstance(DEFAULT_DATABASE_ENTRY, dict):
+            default_entry.update(DEFAULT_DATABASE_ENTRY)
+        if str(default_entry.get("id") or "").strip():
+            raw_entries = [default_entry]
+
+    normalized = []
+    for entry in raw_entries:
+        if not isinstance(entry, dict):
+            continue
+        merged_entry = dict(base_defaults)
+        merged_entry.update(entry)
+        db_id = str(merged_entry.get("id") or "").strip()
+        if not db_id:
+            continue
+        normalized.append({
+            "id": db_id,
+            "label": str(merged_entry.get("label") or "").strip(),
+            "display_mode": str(merged_entry.get("display_mode") or "task_list").strip().lower(),
+            "only_open": bool(merged_entry.get("only_open", True)),
+            "include_statuses": [str(v).strip() for v in (merged_entry.get("include_statuses") or []) if str(v).strip()],
+            "exclude_statuses": [str(v).strip() for v in (merged_entry.get("exclude_statuses") or []) if str(v).strip()],
+            "include_priorities": [str(v).strip() for v in (merged_entry.get("include_priorities") or []) if str(v).strip()],
+            "due_window_days": merged_entry.get("due_window_days"),
+            "include_overdue_only": bool(merged_entry.get("include_overdue_only", False)),
+            "max_items": int(merged_entry.get("max_items", 25) or 0),
+            "sort_by": str(merged_entry.get("sort_by") or "due").strip().lower(),
+            "sort_order": str(merged_entry.get("sort_order") or "asc").strip().lower(),
+        })
+    return normalized
+
+
+def sort_tasks(tasks: list, sort_by: str = "due", sort_order: str = "asc") -> list:
+    """Sort tasks for display."""
+    reverse = sort_order == "desc"
+    today_floor = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    priority_rank = {"high": 0, "medium": 1, "normal": 2, "low": 3, "": 4}
+
+    def sort_key(task: dict):
+        if sort_by == "priority":
+            return (priority_rank.get(str(task.get("priority", "")).lower(), 99), task.get("title", "").lower())
+        if sort_by == "status":
+            return (str(task.get("status", "")).lower(), task.get("title", "").lower())
+        if sort_by == "title":
+            return (task.get("title", "").lower(),)
+        due_value = task.get("due") or (today_floor + timedelta(days=3650))
+        return (due_value, task.get("title", "").lower())
+
+    return sorted(tasks, key=sort_key, reverse=reverse)
+
+
+def filter_tasks_for_database(tasks: list, config: dict) -> list:
+    """Apply per-database display filters."""
+    include_statuses = {v.lower() for v in config.get("include_statuses", [])}
+    exclude_statuses = {v.lower() for v in config.get("exclude_statuses", [])}
+    include_priorities = {v.lower() for v in config.get("include_priorities", [])}
+    due_window_days = config.get("due_window_days")
+    today_floor = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    due_cutoff = None
+    if due_window_days not in (None, ""):
+        try:
+            due_cutoff = today_floor + timedelta(days=int(due_window_days))
+        except Exception:
+            due_cutoff = None
+
+    filtered = []
+    for task in tasks:
+        status = str(task.get("status") or "").lower()
+        priority = str(task.get("priority") or "").lower()
+
+        if config.get("only_open", True) and task.get("done"):
+            continue
+
+        if include_statuses and status not in include_statuses:
+            continue
+        if exclude_statuses and status in exclude_statuses:
+            continue
+        if include_priorities and priority not in include_priorities:
+            continue
+        if config.get("include_overdue_only") and not task.get("overdue"):
+            continue
+        if due_cutoff is not None:
+            due_value = task.get("due")
+            if not due_value or due_value > due_cutoff:
+                continue
+
+        filtered.append(task)
+
+    return filtered
 
 
 def notion_query_database(database_id: str) -> list:
@@ -364,7 +563,7 @@ def is_done(status: str) -> bool:
     return status.lower() in done_keywords
 
 
-def parse_tasks(pages: list, db_label: str) -> list:
+def parse_tasks(pages: list, db_id: str, db_label: str) -> list:
     """
     Convert raw Notion pages into a normalized task list.
     Each task: {title, status, due, priority, db_label, url, done, overdue, due_today, due_week}
@@ -407,6 +606,7 @@ def parse_tasks(pages: list, db_label: str) -> list:
             "due":          due,
             "remind":       remind,
             "priority":     priority,
+            "db_id":        db_id,
             "db_label":     db_label,
             "url":          url,
             "done":         done,
@@ -420,9 +620,9 @@ def parse_tasks(pages: list, db_label: str) -> list:
     return tasks
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # AI ANALYSIS
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 def build_ai_briefing(tasks: list, ai: MultiProviderManager) -> str:
     """Ask AI to generate a smart briefing based on the task snapshot."""
@@ -448,8 +648,8 @@ def build_ai_briefing(tasks: list, ai: MultiProviderManager) -> str:
 
     snapshot = "\n".join(snapshot_lines)
     system = (
-        "You are a sharp executive assistant for User Example, a senior cybersecurity professional. "
-        "User is organized and decisive -- she wants clarity, not fluff. "
+        "You are a sharp executive assistant for Gernette Wright, a senior cybersecurity professional. "
+        "Gernette is organized and decisive -- she wants clarity, not fluff. "
         "Your job is to analyze her Notion task list and produce a concise, actionable briefing. "
         "Write in second person ('You have...', 'Your top priority...'). "
         "Be direct. No bullet walls. Group insights naturally. 150 words max."
@@ -458,7 +658,7 @@ def build_ai_briefing(tasks: list, ai: MultiProviderManager) -> str:
         f"Today is {datetime.now().strftime('%A, %B %d, %Y')}.\n"
         f"Task snapshot ({len(open_tasks)} open tasks):\n{snapshot}\n\n"
         f"Summary stats: {len(overdue)} overdue, {len(due_today_list)} due today, {len(due_week_list)} due this week.\n\n"
-        "Write a crisp daily briefing: what User should focus on first, what's at risk, "
+        "Write a crisp daily briefing: what Gernette should focus on first, what's at risk, "
         "and any patterns worth flagging (stalled tasks, clusters of overdue work, etc.)."
     )
     try:
@@ -485,7 +685,7 @@ def build_ai_actions(tasks: list, ai: MultiProviderManager) -> str:
 
     snapshot = "\n".join(lines)
     system = (
-        "You are an executive assistant for User Example. "
+        "You are an executive assistant for Gernette Wright. "
         "Generate a numbered list of 3 to 5 specific, actionable next steps based on her open tasks. "
         "Prioritize overdue items and due-today items first. "
         "Each action should be one sentence, concrete, and immediately actionable. "
@@ -503,9 +703,9 @@ def build_ai_actions(tasks: list, ai: MultiProviderManager) -> str:
         return "Could not generate AI action items."
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # HTML EMAIL BUILDER  (matches your NAVY/GOLD design system)
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 NAVY     = "#0D2B55"
 GOLD     = "#C9A84C"
@@ -589,8 +789,8 @@ def _priority_pill(priority: str) -> str:
     return _pill(priority, MUTED, "#F0F4FA", BORDER)
 
 
-def build_task_table(tasks: list) -> str:
-    """Build the main task table HTML -- all open tasks."""
+def build_task_table(tasks: list, show_database: bool = True) -> str:
+    """Build the main task table HTML."""
     open_tasks = [t for t in tasks if not t["done"]]
     if not open_tasks:
         return f'<p style="{F}font-size:12px;color:{MUTED};font-style:italic;">No open tasks found.</p>'
@@ -605,16 +805,19 @@ def build_task_table(tasks: list) -> str:
 
     open_tasks.sort(key=sort_key)
 
-    header = (
-        f'<tr bgcolor="{NAVY}">'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;">Task</td>'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;" width="110">Database</td>'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;" width="90">Status</td>'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;" width="80">Due</td>'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;" width="90">Reminder</td>'
-        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;" width="80">Priority</td>'
-        f'</tr>'
-    )
+    header_cells = [
+        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 10px;">Task</td>'
+    ]
+    if show_database:
+        header_cells.append(
+            f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;white-space:nowrap;" width="98">Database</td>'
+        )
+    header_cells.extend([
+        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;white-space:nowrap;" width="90">Status</td>',
+        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;white-space:nowrap;" width="62">Due</td>',
+        f'<td style="{F}font-size:11px;font-weight:bold;color:{GOLD};padding:6px 8px;white-space:nowrap;" width="76">Priority</td>',
+    ])
+    header = f'<tr bgcolor="{NAVY}">{"".join(header_cells)}</tr>'
 
     rows = ""
     for i, t in enumerate(open_tasks):
@@ -638,32 +841,24 @@ def build_task_table(tasks: list) -> str:
             due_color = MUTED
 
         title_html = (
-            f'<a href="{t["url"]}" style="color:{NAVY};text-decoration:none;font-weight:bold;">{t["title"]}</a>'
+            f'<a href="{t["url"]}" style="color:{NAVY};text-decoration:none;">{t["title"]}</a>'
             if t["url"] else
-            f'<span style="font-weight:bold;color:{NAVY};">{t["title"]}</span>'
+            f'<span style="color:{NAVY};">{t["title"]}</span>'
         )
-
-        # Reminder display for table cell
-        remind = t.get("remind")
-        if remind:
-            remind_str = remind.strftime("%b %d %I:%M %p")
-            if t.get("remind_soon"):
-                remind_html = f'<span style="{F}font-size:10px;font-weight:bold;color:{RED};">&#9734; {remind_str}</span>'
-            elif t.get("remind_today"):
-                remind_html = f'<span style="{F}font-size:10px;font-weight:bold;color:{AMBER};">{remind_str}</span>'
-            else:
-                remind_html = f'<span style="{F}font-size:10px;color:{MUTED};">{remind_str}</span>'
-        else:
-            remind_html = f'<span style="{F}font-size:10px;color:{SUBTLE};">&mdash;</span>'
 
         rows += (
             f'<tr bgcolor="{row_bg}">'
-            f'<td style="{F}font-size:12px;color:{DARK};padding:6px 8px;">{title_html}{flag}</td>'
-            f'<td style="{F}font-size:11px;color:{MUTED};padding:6px 8px;">{t["db_label"]}</td>'
-            f'<td style="padding:6px 8px;">{_status_pill(t["status"])}</td>'
-            f'<td style="{F}font-size:11px;color:{due_color};padding:6px 8px;font-weight:{"bold" if t["overdue"] or t["due_today"] else "normal"};">{due_str}</td>'
-            f'<td style="padding:6px 8px;">{remind_html}</td>'
-            f'<td style="padding:6px 8px;">{_priority_pill(t["priority"])}</td>'
+            f'<td style="{F}font-size:12px;color:{DARK};padding:7px 8px;vertical-align:top;">{title_html}{flag}</td>'
+        )
+        if show_database:
+            rows += (
+                f'<td style="{F}font-size:11px;color:{MUTED};padding:7px 8px;vertical-align:top;white-space:nowrap;">'
+                f'{t["db_label"]}</td>'
+            )
+        rows += (
+            f'<td style="padding:7px 8px;vertical-align:top;white-space:nowrap;">{_status_pill(t["status"])}</td>'
+            f'<td style="{F}font-size:11px;color:{due_color};padding:7px 8px;vertical-align:top;white-space:nowrap;font-weight:{"bold" if t["overdue"] or t["due_today"] else "normal"};">{due_str}</td>'
+            f'<td style="padding:7px 8px;vertical-align:top;white-space:nowrap;">{_priority_pill(t["priority"])}</td>'
             f'</tr>'
         )
 
@@ -704,18 +899,20 @@ def build_action_items_block(tasks: list) -> str:
     return html
 
 
-def build_db_breakdown(tasks: list) -> str:
+def build_db_breakdown(tasks: list, database_configs: list) -> str:
     """Per-database mini-summary with counts."""
-    from collections import defaultdict
-    db_tasks = defaultdict(list)
-    for t in tasks:
-        db_tasks[t["db_label"]].append(t)
-
-    if not db_tasks:
+    if not tasks:
         return f'<p style="{F}font-size:12px;color:{MUTED};font-style:italic;">No databases found.</p>'
 
     html = ""
-    for db_label, db_task_list in sorted(db_tasks.items()):
+    for config in database_configs:
+        if config.get("display_mode") == "skip":
+            continue
+        db_task_list = [t for t in tasks if t["db_id"] == config["id"]]
+        db_task_list = filter_tasks_for_database(db_task_list, config)
+        if not db_task_list:
+            continue
+        db_label = config["label"]
         total    = len(db_task_list)
         done     = sum(1 for t in db_task_list if t["done"])
         open_ct  = total - done
@@ -747,6 +944,80 @@ def build_db_breakdown(tasks: list) -> str:
             f'{progress}'
             f'</td>'
             f'</tr></table>'
+        )
+    return html
+
+
+def build_database_detail_summary(tasks: list) -> str:
+    """Detailed per-database summary for summary mode."""
+    total = len(tasks)
+    done = sum(1 for t in tasks if t["done"])
+    open_ct = total - done
+    overdue = sum(1 for t in tasks if t["overdue"])
+    due_today = sum(1 for t in tasks if t["due_today"])
+    due_week = sum(1 for t in tasks if t["due_week"])
+    remind_ct = sum(1 for t in tasks if t.get("remind") and not t["done"])
+    pct = int((done / total) * 100) if total else 0
+
+    status_counts = {}
+    priority_counts = {}
+    for task in tasks:
+        status = str(task.get("status") or "Unknown")
+        priority = str(task.get("priority") or "None")
+        status_counts[status] = status_counts.get(status, 0) + 1
+        priority_counts[priority] = priority_counts.get(priority, 0) + 1
+
+    status_line = ", ".join(
+        f"{name}: {count}" for name, count in sorted(status_counts.items(), key=lambda item: item[0].lower())
+    ) or "None"
+    priority_line = ", ".join(
+        f"{name}: {count}" for name, count in sorted(priority_counts.items(), key=lambda item: item[0].lower())
+    ) or "None"
+
+    return (
+        f'<p style="margin:0 0 8px 0;{F}font-size:12px;color:{DARK};">'
+        f'<b>{open_ct}</b> open &middot; <b>{done}</b> done &middot; <b>{pct}% complete</b> '
+        f'&middot; <b style="color:{RED};">{overdue}</b> overdue &middot; '
+        f'<b style="color:{AMBER};">{due_today}</b> due today &middot; '
+        f'<b>{due_week}</b> due this week &middot; <b>{remind_ct}</b> reminders</p>'
+        f'<p style="margin:0 0 6px 0;{F}font-size:11px;color:{MUTED};"><b>Status:</b> {status_line}</p>'
+        f'<p style="margin:0;{F}font-size:11px;color:{MUTED};"><b>Priority:</b> {priority_line}</p>'
+    )
+
+
+def build_database_sections(tasks: list, database_configs: list) -> str:
+    """Render dedicated sections per database based on display mode."""
+    html = ""
+    for config in database_configs:
+        if config.get("display_mode") == "skip":
+            continue
+
+        db_tasks = [t for t in tasks if t["db_id"] == config["id"]]
+        db_tasks = filter_tasks_for_database(db_tasks, config)
+        db_tasks = sort_tasks(db_tasks, config.get("sort_by", "due"), config.get("sort_order", "asc"))
+        if not db_tasks:
+            continue
+
+        mode = config.get("display_mode", "task_list")
+        label = config.get("label") or config["id"]
+        if mode == "task_summary":
+            section_body = build_database_detail_summary(db_tasks)
+            html += _wcard(_sec_lbl(f"{label} Summary") + section_body)
+            continue
+
+        open_tasks = [t for t in db_tasks if not t["done"]]
+        max_items = config.get("max_items", 0)
+        if max_items and max_items > 0:
+            open_tasks = open_tasks[:max_items]
+
+        overview = build_database_detail_summary(db_tasks)
+        table = build_task_table(open_tasks, show_database=False)
+        html += _wcard(_sec_lbl(f"{label} Tasks ({len(open_tasks)})") + overview + table)
+
+    if not html:
+        return _wcard(
+            _sec_lbl("Database Sections") +
+            f'<p style="{F}font-size:12px;color:{MUTED};font-style:italic;">No database sections are configured for display.</p>'
         )
     return html
 
@@ -841,7 +1112,7 @@ def send_reminder_alerts(tasks: list, outlook):
 
     now      = datetime.now()
     time_str = now.strftime("%I:%M %p")
-    subject  = f"&#9734; Notion Reminder - {len(firing)} task{'s' if len(firing) > 1 else ''} - {time_str}"
+    subject  = f"Notion Reminder - {len(firing)} task{'s' if len(firing) > 1 else ''} - {time_str}"
 
     rows = ""
     for i, t in enumerate(firing):
@@ -919,7 +1190,7 @@ def send_reminder_alerts(tasks: list, outlook):
         log.error(f"Reminder alert send failed: {e}")
 
 
-def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
+def build_html_email(tasks: list, ai_briefing: str, ai_actions: str, database_configs: list) -> str:
     """Assemble the full HTML email body."""
     now      = datetime.now()
     weekday  = now.strftime("%A")
@@ -928,9 +1199,9 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
     year     = now.strftime("%Y")
     time_str = now.strftime("%I:%M %p")
     hour     = now.hour
-    greeting = ("Good Morning, User" if hour < 12 else
-                "Good Afternoon, User" if hour < 17 else
-                "Good Evening, User")
+    greeting = ("Good Morning, Gernette" if hour < 12 else
+                "Good Afternoon, Gernette" if hour < 17 else
+                "Good Evening, Gernette")
 
     open_tasks  = [t for t in tasks if not t["done"]]
     overdue_ct  = sum(1 for t in open_tasks if t["overdue"])
@@ -939,7 +1210,7 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
     total_open  = len(open_tasks)
     total_done  = sum(1 for t in tasks if t["done"])
 
-    # -- HEADER --
+    # HEADER
     header = _tbl(
         _row(_cell(
             f'<p style="margin:0 0 4px 0;{F}font-size:22px;font-weight:bold;color:{WHITE};">'
@@ -951,34 +1222,77 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
         ))
     )
 
-    # -- STAT PILLS --
-    def stat_pill(label, count, bg, fg, border):
+    # SUMMARY STATS
+    CELL_BLU = "#D6E4F0"
+    CELL_WH  = "#FFFFFF"
+    CELL_BDR = "#B5D4F4"
+    LBL_COL  = "#185FA5"
+
+    def _dash_cell(number, label, bg, is_last=False, num_color=NAVY):
+        border = "" if is_last else f"border-right:1px solid {CELL_BDR};"
         return (
-            f'<td style="padding-right:6px;">'
-            f'<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">'
-            f'<tr><td bgcolor="{bg}" style="padding:6px 14px;border:1px solid {border};'
-            f'{F}font-size:12px;font-weight:bold;color:{fg};">'
-            f'{count} {label}</td></tr></table></td>'
+            f'<td width="20%" style="width:20%;padding:10px 12px;{border}background:{bg};text-align:center;vertical-align:middle;">'
+            f'<p style="margin:0;{F}font-size:10px;color:{LBL_COL};">{label}</p>'
+            f'<p style="margin:3px 0 0;{F}font-size:20px;font-weight:bold;color:{num_color};">{number}</p>'
+            f'</td>'
         )
 
-    remind_ct   = sum(1 for t in tasks if t.get("remind") and not t["done"])
-    stat_row = _tbl(_row(
-        stat_pill("Open",      total_open,  NAVY,     GOLD,    GOLD) +
-        stat_pill("Overdue",   overdue_ct,  RED_BG,   RED,     RED) +
-        stat_pill("Due Today", today_ct,    AMBER_BG, AMBER,   AMBER) +
-        stat_pill("This Week", week_ct,     "#EEF4FF","#003F99","#B8DAFF") +
-        stat_pill("Reminders", remind_ct,   "#F5F0FF","#4B0082","#C9B8E8") +
-        stat_pill("Completed", total_done,  GREEN_BG, GREEN,   "#28A745")
-    ), style="margin-bottom:14px;")
+    def _pipe_cell(number, label, bg, is_last=False, num_color=NAVY):
+        border = "" if is_last else f"border-right:1px solid {CELL_BDR};"
+        return (
+            f'<td width="20%" style="width:20%;padding:10px 12px;{border}background:{bg};text-align:center;vertical-align:middle;">'
+            f'<p style="margin:0;{F}font-size:20px;font-weight:bold;color:{num_color};">{number}</p>'
+            f'<p style="margin:3px 0 0;{F}font-size:10px;color:{LBL_COL};">{label}</p>'
+            f'</td>'
+        )
 
-    # -- AI BRIEFING --
+    databases_shown = sum(1 for cfg in database_configs if cfg.get("display_mode") != "skip")
+    task_list_ct = sum(1 for cfg in database_configs if cfg.get("display_mode") == "task_list")
+    summary_ct = sum(1 for cfg in database_configs if cfg.get("display_mode") == "task_summary")
+
+    run_metrics_row = (
+        f'<table width="100%" cellpadding="0" cellspacing="0" border="0" '
+        f'style="border-collapse:collapse;border:1px solid {CELL_BDR};border-radius:6px;overflow:hidden;margin-bottom:10px;">'
+        f'<tr>'
+        + _dash_cell(total_open, "Open", CELL_BLU)
+        + _dash_cell(overdue_ct, "Overdue", CELL_WH, num_color=RED)
+        + _dash_cell(today_ct, "Due Today", CELL_WH, num_color=GOLD)
+        + _dash_cell(week_ct, "This Week", CELL_WH)
+        + _dash_cell(total_done, "Completed", CELL_WH, is_last=True)
+        + f'</tr></table>'
+    )
+
+    pipeline_row = (
+        f'<table width="100%" cellpadding="0" cellspacing="0" border="0" '
+        f'style="border-collapse:collapse;border:1px solid {CELL_BDR};border-radius:6px;overflow:hidden;">'
+        f'<tr>'
+        + _pipe_cell(databases_shown, "Databases", CELL_BLU)
+        + _pipe_cell(task_list_ct, "Task Lists", CELL_WH, num_color=GOLD)
+        + _pipe_cell(summary_ct, "Summaries", CELL_WH)
+        + _pipe_cell(sum(1 for t in open_tasks if t.get("priority") and "high" in str(t.get("priority")).lower()), "High Priority", CELL_WH, num_color=RED)
+        + _pipe_cell(sum(1 for t in open_tasks if t.get("due") is None), "No Due Date", CELL_WH, is_last=True)
+        + f'</tr></table>'
+    )
+
+    stat_row = (
+        f'<div style="padding:12px 14px;">'
+        f'<p style="margin:0 0 4px 0;{F}font-size:9px;font-weight:bold;'
+        f'color:{NAVY};letter-spacing:1px;text-transform:uppercase;">Run Metrics</p>'
+        + run_metrics_row
+        + f'<p style="margin:4px 0 4px 0;{F}font-size:9px;font-weight:bold;'
+        f'color:{NAVY};letter-spacing:1px;text-transform:uppercase;">Pipeline Status</p>'
+        + pipeline_row
+        + f'</div>'
+    )
+
+    # AI BRIEFING
     briefing_paras = "".join(
         f'<p style="margin:0 0 8px 0;{F}font-size:13px;color:{DARK};line-height:1.6;">{line}</p>'
         for line in ai_briefing.strip().split("\n") if line.strip()
     )
     briefing_section = _wcard(_sec_lbl("Today's Briefing") + briefing_paras)
 
-    # -- AI ACTIONS --
+    # AI ACTIONS
     action_lines = "".join(
         f'<p style="margin:0 0 6px 0;{F}font-size:12px;color:{DARK};">{line}</p>'
         for line in ai_actions.strip().split("\n") if line.strip()
@@ -989,7 +1303,7 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
         f'{action_lines}</div>'
     )
 
-    # -- ACTION ITEMS BLOCK --
+    # ACTION ITEMS BLOCK
     action_items_html  = build_action_items_block(tasks)
     action_items_box   = _tbl(
         _row(_cell(action_items_html, bg=RED_BG if overdue_ct else GREEN_BG,
@@ -999,25 +1313,20 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
     )
     action_items_section = _wcard(_sec_lbl("Action Items") + action_items_box)
 
-    # -- TASK TABLE --
-    task_table = build_task_table(tasks)
-    task_section = _wcard(
-        _sec_lbl(f"All Open Tasks ({total_open})") + task_table
-    )
+    # TASK TABLE
+    database_sections = build_database_sections(tasks, database_configs)
 
-    # -- DATABASE BREAKDOWN --
-    db_html = build_db_breakdown(tasks)
+    # DATABASE BREAKDOWN
+    db_html = build_db_breakdown(tasks, database_configs)
     db_section = _wcard(_sec_lbl("By Database") + db_html)
 
-    # -- REMINDERS SECTION --
-    reminders_html = build_reminders_section(tasks)
-    reminders_section = _wcard(_sec_lbl("@Remind - Upcoming Reminders") + reminders_html)
+    # REMINDERS SECTION
 
-    # -- COMPLETED (last 2 weeks) --
+    # COMPLETED (last 2 weeks)
     completed_html = build_completed_block(tasks)
     completed_section = _wcard(_sec_lbl("Completed in Last 2 Weeks") + completed_html)
 
-    # -- FOOTER --
+    # FOOTER
     footer = _tbl(_row(_cell(
         f'<p style="margin:0;{F}font-size:10px;color:{MUTED};text-align:center;">'
         f'Notion Task Digest &nbsp;&middot;&nbsp; Generated {time_str} &nbsp;&middot;&nbsp; '
@@ -1025,7 +1334,7 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
         align="center", pad="16px"
     )))
 
-    # -- COMPLETED (last 2 weeks) --
+    # ASSEMBLE: all open tasks > action items > by database > completed > briefing > actions
     body = (
         f'<table width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{BG}">'
         f'<tr><td>'
@@ -1034,10 +1343,9 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
         f'{header}'
         f'<div style="height:14px;"></div>'
         f'{stat_row}'
-        f'{task_section}'
         f'{action_items_section}'
-        f'{reminders_section}'
         f'{db_section}'
+        f'{database_sections}'
         f'{completed_section}'
         f'{briefing_section}'
         f'{actions_section}'
@@ -1048,9 +1356,9 @@ def build_html_email(tasks: list, ai_briefing: str, ai_actions: str) -> str:
     return body
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # OUTLOOK SENDER  (win32com -- matches your existing scripts)
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 def send_via_outlook(subject: str, html_body: str):
     """Send the digest email using Outlook win32com automation."""
@@ -1087,9 +1395,9 @@ def send_via_outlook(subject: str, html_body: str):
         raise
 
 
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # MAIN
-# ------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 def main():
     log.info("=" * 55)
@@ -1097,23 +1405,27 @@ def main():
     log.info(f"  {datetime.now().strftime('%A, %B %d, %Y  %I:%M %p')}")
     log.info("=" * 55)
 
-    # -- 1. Initialize AI --
+    # 1. Initialize AI
     log.info("Initializing AI provider...")
     ai = MultiProviderManager()
     if not ai.providers:
         log.warning("No AI providers configured -- briefing will be skipped.")
 
-    # -- 2. Pull Notion databases --
+    # 2. Pull Notion databases
+    database_configs = normalize_database_configs()
     all_tasks = []
-    for db_id in NOTION_DATABASE_IDS:
-        db_label = notion_get_database_title(db_id)
+    for config in database_configs:
+        db_id = config["id"]
+        db_label = notion_get_database_title(db_id, config.get("label", ""))
+        config["label"] = db_label
         log.info(f"Fetching database: {db_label} ({db_id})")
         pages = notion_query_database(db_id)
         log.info(f"  {len(pages)} pages retrieved")
-        tasks = parse_tasks(pages, db_label)
-        log.info(f"  {len([t for t in tasks if not t['done']])} open, "
-                 f"{len([t for t in tasks if t['done']])} done")
-        all_tasks.extend(tasks)
+        tasks = parse_tasks(pages, db_id, db_label)
+        filtered_tasks = filter_tasks_for_database(tasks, config)
+        log.info(f"  {len([t for t in filtered_tasks if not t['done']])} open, "
+                 f"{len([t for t in filtered_tasks if t['done']])} done after filters")
+        all_tasks.extend(filtered_tasks)
 
     if not all_tasks:
         log.warning("No tasks found across all databases. Exiting.")
@@ -1123,13 +1435,13 @@ def main():
     overdue_ct = len([t for t in all_tasks if t["overdue"]])
     log.info(f"Total: {len(all_tasks)} tasks | {open_ct} open | {overdue_ct} overdue")
 
-    # -- 3. AI analysis --
+    # 3. AI analysis
     log.info("Generating AI briefing...")
     ai_briefing = build_ai_briefing(all_tasks, ai) if ai.providers else "AI briefing unavailable."
     log.info("Generating AI action recommendations...")
     ai_actions  = build_ai_actions(all_tasks, ai)  if ai.providers else "AI actions unavailable."
 
-    # -- 4. Build email --
+    # 4. Build email
     log.info("Building HTML email...")
     now      = datetime.now()
     weekday  = now.strftime("%A")
@@ -1137,15 +1449,10 @@ def main():
     day      = str(int(now.strftime("%d")))
     year     = now.strftime("%Y")
     time_str = now.strftime("%I:%M %p")
-    subject  = f"Notion Digest \u2014 {weekday} {month} {day}, {year}  \u00b7  {time_str}"
-    html     = build_html_email(all_tasks, ai_briefing, ai_actions)
+    subject  = f"Notion Digest - {weekday} {month} {day}, {year} - {time_str}"
+    html     = build_html_email(all_tasks, ai_briefing, ai_actions, database_configs)
 
-    # -- 5. Send reminder alerts (separate email for tasks firing now) --
-    log.info("Checking for firing reminders...")
-    outlook = win32com.client.Dispatch("Outlook.Application")
-    send_reminder_alerts(all_tasks, outlook)
-
-    # -- 6. Send main digest via Outlook --
+    # Send main digest via Outlook
     log.info(f"Sending digest via Outlook ({SEND_MODE} mode)...")
     send_via_outlook(subject, html)
 
@@ -1155,4 +1462,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
