@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mortgage Calculator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #0d2b55;
+      --gold: #c9a84c;
+      --gold-light: #f0d585;
+      --off-white: #f4f7fb;
+      --text: #1c2b40;
+      --muted: #5a6e87;
+      --panel: linear-gradient(135deg, #28476f 0%, #1a3457 58%, #15304d 100%);
+      --panel-line: rgba(201, 168, 76, 0.28);
+      --panel-dark: #10213a;
+      --white: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Source Sans 3", sans-serif; background: var(--off-white); color: var(--text); line-height: 1.55; }
+    .top-tabs { display: flex; gap: 2px; padding: 10px 20px 0; background: #edf2fb; border-bottom: 1px solid #c8d4e7; overflow-x: auto; }
+    .chrome-tab { min-width: 210px; padding: 10px 16px 9px; border: 1px solid #c3d0e4; border-bottom: none; border-radius: 9px 9px 0 0; background: linear-gradient(180deg, #dde6f4 0%, #d3ddec 100%); color: #59708c; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .chrome-tab.active { background: var(--white); color: var(--navy); position: relative; top: 1px; }
+    .site-header { background: var(--navy); border-bottom: 3px solid var(--gold); padding: 18px 28px; display: flex; align-items: center; justify-content: space-between; color: var(--white); }
+    .brand { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+    .brand-title { font-family: "Playfair Display", serif; font-size: 1.15rem; font-weight: 700; }
+    .brand-title span { color: var(--gold); }
+    .brand-sub { font-size: 0.74rem; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.62); }
+    .header-badge { border: 1px solid var(--gold); color: var(--gold-light); border-radius: 999px; padding: 7px 14px; font-size: 0.74rem; letter-spacing: 0.09em; text-transform: uppercase; font-weight: 700; }
+    .page { max-width: 1280px; margin: 0 auto; padding: 22px 10px 28px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .calculator-top { display: grid; grid-template-columns: 470px minmax(0, 1fr); gap: 12px; align-items: stretch; }
+    .panel { background: var(--panel); color: var(--white); border: 1px solid rgba(240, 213, 133, 0.9); border-radius: 16px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.04); }
+    .input-panel { padding: 26px 30px 24px; min-height: 620px; }
+    .right-stack { display: grid; gap: 16px; min-width: 0; }
+    .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .metric-card { padding: 12px 16px 14px; min-height: 148px; height: 148px; display: flex; flex-direction: column; }
+    .section-title { font-size: 2rem; font-family: "Playfair Display", serif; color: var(--navy); margin: 0 0 10px; }
+    .input-panel h2, .chart-panel h2, .schedule-panel h2, .full-panel h2 { margin: 0 0 12px; font-size: 1.1rem; font-weight: 700; color: var(--white); }
+    .lead { font-size: 1rem; color: rgba(255,255,255,0.8); margin: 0 0 18px; max-width: 390px; }
+    .mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .mode-switch button { border-radius: 14px; padding: 13px 10px; border: 1px solid rgba(201,168,76,0.42); background: rgba(13,43,85,0.78); color: rgba(255,255,255,0.84); font-family: "Playfair Display", serif; font-size: 0.95rem; font-weight: 700; cursor: pointer; }
+    .mode-switch button.active { background: linear-gradient(180deg, rgba(201,168,76,0.32), rgba(201,168,76,0.18)); color: var(--white); }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 4px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field.hidden { display: none; }
+    label { font-size: 0.92rem; color: rgba(255,255,255,0.86); font-weight: 600; }
+    input, select { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(201,168,76,0.18); background: var(--panel-dark); color: var(--white); font-size: 0.98rem; outline: none; }
+    input:focus, select:focus { border-color: rgba(201,168,76,0.55); box-shadow: 0 0 0 3px rgba(201,168,76,0.12); }
+    .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+    .actions button { border: none; border-radius: 999px; padding: 13px 22px; font-size: 0.98rem; font-weight: 700; cursor: pointer; }
+    .btn-primary { background: #e6bc4f; color: #111b28; }
+    .btn-secondary { background: rgba(255,255,255,0.12); color: var(--white); border: 1px solid rgba(255,255,255,0.12); }
+    .btn-danger { background: rgba(106,74,88,0.9); color: #f6d9e5; border: 1px solid rgba(255,255,255,0.14); }
+    .status { margin-top: 14px; color: var(--gold-light); font-size: 0.96rem; min-height: 20px; }
+    .metric-label { font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.64); margin-bottom: 3px; }
+    .metric-value { font-size: 1.3rem; font-weight: 700; line-height: 1.08; color: var(--white); margin-bottom: 6px; }
+    .metric-text { font-size: 0.86rem; color: rgba(255,255,255,0.7); line-height: 1.22; }
+    .pill { display: inline-flex; margin-top: auto; padding: 4px 10px; border-radius: 999px; background: rgba(47,107,100,0.9); color: #d5f0ea; font-size: 0.82rem; font-weight: 700; align-self: flex-start; }
+    .chart-panel, .schedule-panel, .full-panel, .reference-panel { padding: 18px 20px 20px; }
+    .panel-head { display: flex; justify-content: space-between; gap: 16px; align-items: start; margin-bottom: 14px; }
+    .panel-note { margin: 0; color: rgba(255,255,255,0.76); font-size: 0.94rem; }
+    .panel-control { min-width: 180px; }
+    .reference-grid { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 16px; }
+    .reference-block { background: rgba(9, 24, 45, 0.28); border: 1px solid rgba(240,213,133,0.32); border-radius: 14px; padding: 14px; }
+    .reference-block h3 { margin: 0 0 10px; color: var(--gold-light); font-size: 0.95rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    .reference-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+    .reference-fields .field.full { grid-column: 1 / -1; }
+    .reference-fields textarea { width: 100%; min-height: 74px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(201,168,76,0.18); background: var(--panel-dark); color: var(--white); font-size: 0.95rem; outline: none; resize: vertical; font-family: inherit; }
+    canvas { width: 100%; height: 300px; display: block; border-radius: 14px; background: linear-gradient(180deg, #10213a 0%, #173256 100%); border: 1px solid rgba(255,255,255,0.05); }
+    .divider { height: 1px; background: rgba(240,213,133,0.9); margin: 18px 0; }
+    .section-divider { height: 2px; background: rgba(240,213,133,0.9); margin: 18px 0 18px; }
+    .chart-divider { height: 1px; background: rgba(240,213,133,0.9); margin: 8px 0 2px; }
+    .schedule-tabs { display: flex; gap: 8px; }
+    .mini-tab { border: 1px solid rgba(201,168,76,0.3); background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.86); border-radius: 10px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+    .mini-tab.active { background: rgba(201,168,76,0.18); color: var(--gold-light); }
+    .table-wrap { overflow: auto; border-radius: 12px; border: 1px solid rgba(240,213,133,0.75); background: #18304f; }
+    table { width: 100%; border-collapse: collapse; min-width: 920px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    th { background: #10213a; color: var(--gold-light); font-size: 0.9rem; position: sticky; top: 0; z-index: 1; }
+    td { color: rgba(255,255,255,0.9); font-size: 0.95rem; }
+    tbody tr:nth-child(even) td { background: rgba(255,255,255,0.03); }
+    .subtle { color: var(--muted); font-size: 0.96rem; margin: 0 0 18px; }
+    @media (max-width: 1180px) {
+      .calculator-top { grid-template-columns: 1fr; }
+      .input-panel { min-height: auto; }
+    }
+    @media (max-width: 900px) {
+      .summary-grid, .form-grid, .reference-grid, .reference-fields { grid-template-columns: 1fr; }
+      .panel-head, .site-header { flex-direction: column; align-items: start; }
+      .page { padding: 16px 8px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-tabs">
+    <button class="chrome-tab active" data-tab="calculatorTab">Mortgage Calculator</button>
+    <button class="chrome-tab" data-tab="fullAmortizationTab">Full Amortization</button>
+  </div>
+
+  <header class="site-header">
+    <div class="brand">
+      <div class="brand-title">Mortgage <span>Calculator</span></div>
+      <div class="brand-sub">Standalone Analysis Module</div>
+    </div>
+    <div class="header-badge">Fixed Rate Scenarios</div>
+  </header>
+
+  <main class="page">
+    <section id="calculatorTab" class="tab-panel active">
+      <div class="calculator-top">
+        <section class="panel input-panel">
+          <h2>Mortgage Inputs</h2>
+          <p class="lead">Choose the calculation mode, enter the loan details, and run the scenario. The last calculation is saved automatically in the browser.</p>
+
+          <div class="mode-switch">
+            <button type="button" id="originalModeBtn" class="active">Original Loan</button>
+            <button type="button" id="currentModeBtn">Current Balance</button>
+          </div>
+
+          <form id="calculatorForm" novalidate>
+            <div class="form-grid">
+              <div class="field" id="loanAmountField">
+                <label for="loanAmount">Loan Amount</label>
+                <input id="loanAmount" name="loanAmount" type="number" min="0" step="0.01">
+              </div>
+              <div class="field" id="loanTermField">
+                <label for="loanTermYears">Loan Term (Years)</label>
+                <input id="loanTermYears" name="loanTermYears" type="number" min="1" step="1">
+              </div>
+              <div class="field">
+                <label for="interestRate">Interest Rate (%)</label>
+                <input id="interestRate" name="interestRate" type="number" min="0" step="0.001">
+              </div>
+              <div class="field" id="startDateField">
+                <label for="loanStartDate">Loan Start Date</label>
+                <input id="loanStartDate" name="loanStartDate" type="date">
+              </div>
+              <div class="field hidden" id="remainingBalanceField">
+                <label for="remainingBalance">Remaining Balance</label>
+                <input id="remainingBalance" name="remainingBalance" type="number" min="0" step="0.01">
+              </div>
+              <div class="field hidden" id="currentPaymentField">
+                <label for="currentMonthlyPayment">Current Monthly Payment</label>
+                <input id="currentMonthlyPayment" name="currentMonthlyPayment" type="number" min="0" step="0.01">
+              </div>
+              <div class="field">
+                <label for="extraMonthlyPayment">Extra Monthly Payment</label>
+                <input id="extraMonthlyPayment" name="extraMonthlyPayment" type="number" min="0" step="0.01">
+              </div>
+              <div class="field">
+                <label for="monthlyEscrow">Monthly Escrow</label>
+                <input id="monthlyEscrow" name="monthlyEscrow" type="number" min="0" step="0.01">
+              </div>
+              <div class="field" id="extraYearlyField">
+                <label for="extraYearlyPayment">Extra Yearly Payment</label>
+                <input id="extraYearlyPayment" name="extraYearlyPayment" type="number" min="0" step="0.01">
+              </div>
+              <div class="field">
+                <label for="monthlyOtherDue">Monthly Other Due</label>
+                <input id="monthlyOtherDue" name="monthlyOtherDue" type="number" min="0" step="0.01">
+              </div>
+              <div class="field" id="oneTimeExtraField">
+                <label for="oneTimeExtraPayment">One-Time Extra Payment</label>
+                <input id="oneTimeExtraPayment" name="oneTimeExtraPayment" type="number" min="0" step="0.01">
+              </div>
+              <div class="field">
+                <label for="overdueAmount">Overdue Amount</label>
+                <input id="overdueAmount" name="overdueAmount" type="number" min="0" step="0.01">
+              </div>
+              <div class="field" id="oneTimeExtraDateField">
+                <label for="oneTimeExtraDate">One-Time Payment Date</label>
+                <input id="oneTimeExtraDate" name="oneTimeExtraDate" type="date">
+              </div>
+              <div class="field">
+                <label for="snapshotInterval">Snapshot Interval</label>
+                <select id="snapshotInterval" name="snapshotInterval">
+                  <option value="1">Monthly</option>
+                  <option value="12">Every 12 Payments</option>
+                  <option value="24">Every 24 Payments</option>
+                  <option value="60" selected>Every 60 Payments</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="chartType">Chart Type</label>
+                <select id="chartType" name="chartType">
+                  <option value="line">Line</option>
+                  <option value="bar">Bar</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="btn-primary">Calculate</button>
+              <button type="button" id="recalculateBtn" class="btn-secondary">Recalculate</button>
+              <button type="button" id="clearBtn" class="btn-danger">Clear</button>
+            </div>
+            <div id="statusLine" class="status"></div>
+          </form>
+        </section>
+
+        <div class="right-stack">
+          <section class="summary-grid" id="summaryGrid"></section>
+
+          <div class="chart-divider"></div>
+
+          <section class="panel chart-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Payoff Trend</h2>
+                <p class="panel-note">Principal, interest, and remaining balance over time.</p>
+              </div>
+              <div class="panel-control">
+                <label for="chartScenario">Scenario</label>
+                <select id="chartScenario">
+                  <option value="accelerated">Accelerated Scenario</option>
+                  <option value="baseline">Baseline Scenario</option>
+                </select>
+              </div>
+            </div>
+            <canvas id="chartCanvas" width="780" height="300"></canvas>
+          </section>
+        </div>
+      </div>
+
+      <div class="section-divider"></div>
+
+      <section class="panel reference-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Statement Reference</h2>
+            <p class="panel-note">Editable loan statement details for quick lookup while entering calculator values.</p>
+          </div>
+        </div>
+        <div class="reference-grid">
+          <section class="reference-block">
+            <h3>Statement Snapshot</h3>
+            <div class="reference-fields">
+              <div class="field">
+                <label for="refServicer">Servicer</label>
+                <input id="refServicer" name="refServicer" type="text">
+              </div>
+              <div class="field">
+                <label for="refLoanNumber">Loan Number</label>
+                <input id="refLoanNumber" name="refLoanNumber" type="text">
+              </div>
+              <div class="field">
+                <label for="refStatementDate">Statement Date</label>
+                <input id="refStatementDate" name="refStatementDate" type="text">
+              </div>
+              <div class="field">
+                <label for="refPaymentDueDate">Payment Due Date</label>
+                <input id="refPaymentDueDate" name="refPaymentDueDate" type="text">
+              </div>
+              <div class="field">
+                <label for="refRegularMonthlyPayment">Regular Monthly Payment</label>
+                <input id="refRegularMonthlyPayment" name="refRegularMonthlyPayment" type="text">
+              </div>
+              <div class="field">
+                <label for="refTotalAmountDue">Total Amount Due</label>
+                <input id="refTotalAmountDue" name="refTotalAmountDue" type="text">
+              </div>
+              <div class="field full">
+                <label for="refPropertyAddress">Property Address</label>
+                <textarea id="refPropertyAddress" name="refPropertyAddress"></textarea>
+              </div>
+            </div>
+          </section>
+
+          <section class="reference-block">
+            <h3>Payment Breakdown</h3>
+            <div class="reference-fields">
+              <div class="field">
+                <label for="refPrincipalDue">Principal Due</label>
+                <input id="refPrincipalDue" name="refPrincipalDue" type="text">
+              </div>
+              <div class="field">
+                <label for="refInterestDue">Interest Due</label>
+                <input id="refInterestDue" name="refInterestDue" type="text">
+              </div>
+              <div class="field">
+                <label for="refEscrowDue">Escrow Due</label>
+                <input id="refEscrowDue" name="refEscrowDue" type="text">
+              </div>
+              <div class="field">
+                <label for="refFeesCharges">Fees and Charges</label>
+                <input id="refFeesCharges" name="refFeesCharges" type="text">
+              </div>
+              <div class="field">
+                <label for="refOverduePayment">Overdue Payment</label>
+                <input id="refOverduePayment" name="refOverduePayment" type="text">
+              </div>
+              <div class="field">
+                <label for="refSuspenseBalance">Suspense Balance</label>
+                <input id="refSuspenseBalance" name="refSuspenseBalance" type="text">
+              </div>
+              <div class="field">
+                <label for="refUnpaidPrincipalBalance">Unpaid Principal Balance</label>
+                <input id="refUnpaidPrincipalBalance" name="refUnpaidPrincipalBalance" type="text">
+              </div>
+              <div class="field">
+                <label for="refEscrowBalance">Escrow Balance</label>
+                <input id="refEscrowBalance" name="refEscrowBalance" type="text">
+              </div>
+            </div>
+          </section>
+
+          <section class="reference-block">
+            <h3>Contacts</h3>
+            <div class="reference-fields">
+              <div class="field">
+                <label for="refWeb">Web</label>
+                <input id="refWeb" name="refWeb" type="text">
+              </div>
+              <div class="field">
+                <label for="refCustomerService">Customer Service</label>
+                <input id="refCustomerService" name="refCustomerService" type="text">
+              </div>
+              <div class="field">
+                <label for="refGeneralInsurance">General Insurance</label>
+                <input id="refGeneralInsurance" name="refGeneralInsurance" type="text">
+              </div>
+              <div class="field">
+                <label for="refSettlementChecks">Settlement Claim Checks</label>
+                <input id="refSettlementChecks" name="refSettlementChecks" type="text">
+              </div>
+              <div class="field">
+                <label for="refInterestRate">Statement Rate</label>
+                <input id="refInterestRate" name="refInterestRate" type="text">
+              </div>
+              <div class="field">
+                <label for="refPrepaymentPenalty">Prepayment Penalty</label>
+                <input id="refPrepaymentPenalty" name="refPrepaymentPenalty" type="text">
+              </div>
+              <div class="field full">
+                <label for="refRefinanceNotes">Notes</label>
+                <textarea id="refRefinanceNotes" name="refRefinanceNotes"></textarea>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <div class="divider"></div>
+
+      <section class="panel schedule-panel">
+        <div class="panel-head">
+          <div>
+            <h2 id="scheduleTitle">Amortization Snapshot</h2>
+            <p id="scheduleNote" class="panel-note">Shows payment 1, the selected interval, and the final payment.</p>
+          </div>
+          <div style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
+            <div class="schedule-tabs">
+              <button type="button" class="mini-tab active" data-schedule-view="snapshot">Snapshot</button>
+              <button type="button" class="mini-tab" data-schedule-view="full">Full Schedule</button>
+            </div>
+            <div class="panel-control">
+              <label for="scheduleInterval">Snapshot Interval</label>
+              <select id="scheduleInterval">
+                <option value="1">Monthly</option>
+                <option value="12">Every 12 Payments</option>
+                <option value="24">Every 24 Payments</option>
+                <option value="60" selected>Every 60 Payments</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Payment #</th>
+                <th>Date</th>
+                <th>Beginning Balance</th>
+                <th>Principal</th>
+                <th>Interest</th>
+                <th>Extra Principal</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section id="fullAmortizationTab" class="tab-panel">
+      <h1 class="section-title">Full Amortization Schedule</h1>
+      <p class="subtle">This tab always shows the full monthly amortization schedule for the active calculation, regardless of the snapshot selection on the calculator tab.</p>
+      <section class="panel full-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Interest ($)</th>
+                <th>Principal ($)</th>
+                <th>Extra Principal ($)</th>
+                <th>Balance ($)</th>
+              </tr>
+            </thead>
+            <tbody id="fullAmortizationBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script>
+    const STORAGE_KEY = "mortgage-calculator-state-v2";
+    const DEFAULT_REFERENCE = {
+      refServicer: "PENNYMAC",
+      refLoanNumber: "7011790305",
+      refStatementDate: "February 7, 2023",
+      refPaymentDueDate: "March 1, 2023",
+      refRegularMonthlyPayment: "$2,243.87",
+      refTotalAmountDue: "$2,243.87",
+      refPropertyAddress: "8 SONREL ST\nWOBURN, MA 01801",
+      refPrincipalDue: "$999.87",
+      refInterestDue: "$642.33",
+      refEscrowDue: "$601.67",
+      refFeesCharges: "$0.00",
+      refOverduePayment: "$0.00",
+      refSuspenseBalance: "$0.00",
+      refUnpaidPrincipalBalance: "$440,424.80",
+      refEscrowBalance: "$2,338.86",
+      refWeb: "www.PennyMac.com",
+      refCustomerService: "(800) 777-4001",
+      refGeneralInsurance: "(866) 318-0208",
+      refSettlementChecks: "(866) 314-0498",
+      refInterestRate: "1.750%",
+      refPrepaymentPenalty: "No",
+      refRefinanceNotes: "Use this area for refinance quotes, alternate servicer numbers, or updated statement notes."
+    };
+    const state = { mode: "original", scheduleView: "snapshot", results: null };
+    const el = {
+      tabs: document.querySelectorAll(".chrome-tab"),
+      tabPanels: document.querySelectorAll(".tab-panel"),
+      form: document.getElementById("calculatorForm"),
+      originalModeBtn: document.getElementById("originalModeBtn"),
+      currentModeBtn: document.getElementById("currentModeBtn"),
+      loanAmountField: document.getElementById("loanAmountField"),
+      loanTermField: document.getElementById("loanTermField"),
+      startDateField: document.getElementById("startDateField"),
+      extraYearlyField: document.getElementById("extraYearlyField"),
+      oneTimeExtraField: document.getElementById("oneTimeExtraField"),
+      oneTimeExtraDateField: document.getElementById("oneTimeExtraDateField"),
+      remainingBalanceField: document.getElementById("remainingBalanceField"),
+      currentPaymentField: document.getElementById("currentPaymentField"),
+      summaryGrid: document.getElementById("summaryGrid"),
+      chartCanvas: document.getElementById("chartCanvas"),
+      chartScenario: document.getElementById("chartScenario"),
+      chartType: document.getElementById("chartType"),
+      snapshotInterval: document.getElementById("snapshotInterval"),
+      scheduleInterval: document.getElementById("scheduleInterval"),
+      scheduleTitle: document.getElementById("scheduleTitle"),
+      scheduleNote: document.getElementById("scheduleNote"),
+      scheduleTableBody: document.getElementById("scheduleTableBody"),
+      fullAmortizationBody: document.getElementById("fullAmortizationBody"),
+      recalculateBtn: document.getElementById("recalculateBtn"),
+      clearBtn: document.getElementById("clearBtn"),
+      statusLine: document.getElementById("statusLine"),
+      scheduleTabs: document.querySelectorAll(".mini-tab"),
+      referenceInputs: document.querySelectorAll(".reference-panel input, .reference-panel textarea")
+    };
+
+    function currency(value) {
+      return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(value || 0));
+    }
+    function monthYear(value) {
+      return new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" }).format(new Date(value));
+    }
+    function longMonthYear(value) {
+      return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date(value));
+    }
+    function percent(value) {
+      return `${Number(value || 0).toFixed(3).replace(/\.?0+$/, "")}%`;
+    }
+    function setStatus(message, error = false) {
+      el.statusLine.textContent = message;
+      el.statusLine.style.color = error ? "#ffd3db" : "var(--gold-light)";
+    }
+    function numberValue(name) {
+      const raw = String(el.form.elements[name].value || "").replace(/,/g, "").trim();
+      return raw === "" ? 0 : Number(raw);
+    }
+    function addMonths(startDate, count) {
+      const date = new Date(startDate);
+      const originalDay = date.getDate();
+      date.setMonth(date.getMonth() + count);
+      if (date.getDate() < originalDay) date.setDate(0);
+      return date;
+    }
+    function paymentFormula(principal, monthlyRate, totalPayments) {
+      if (monthlyRate === 0) return principal / totalPayments;
+      return principal * (monthlyRate / (1 - Math.pow(1 + monthlyRate, -totalPayments)));
+    }
+    function monthsForBalance(balance, payment, monthlyRate) {
+      if (monthlyRate === 0) return Math.ceil(balance / payment);
+      if (payment <= balance * monthlyRate) throw new Error("Monthly payment is too low to reduce the balance.");
+      return Math.ceil(-Math.log(1 - (balance * monthlyRate) / payment) / Math.log(1 + monthlyRate));
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      el.originalModeBtn.classList.toggle("active", mode === "original");
+      el.currentModeBtn.classList.toggle("active", mode === "current");
+      const current = mode === "current";
+      el.loanAmountField.classList.toggle("hidden", current);
+      el.loanTermField.classList.toggle("hidden", current);
+      el.startDateField.classList.toggle("hidden", current);
+      el.extraYearlyField.classList.toggle("hidden", current);
+      el.oneTimeExtraField.classList.toggle("hidden", current);
+      el.oneTimeExtraDateField.classList.toggle("hidden", current);
+      el.remainingBalanceField.classList.toggle("hidden", !current);
+      el.currentPaymentField.classList.toggle("hidden", !current);
+    }
+
+    function setPageTab(tabId) {
+      el.tabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.tab === tabId));
+      el.tabPanels.forEach((panel) => panel.classList.toggle("active", panel.id === tabId));
+    }
+
+    function setScheduleView(view) {
+      state.scheduleView = view;
+      el.scheduleTabs.forEach((tab) => tab.classList.toggle("active", tab.dataset.scheduleView === view));
+      el.scheduleTitle.textContent = view === "snapshot" ? "Amortization Snapshot" : "Full Schedule";
+      el.scheduleNote.textContent = view === "snapshot"
+        ? "Shows payment 1, the selected interval, and the final payment."
+        : "Shows every monthly payment in the accelerated scenario.";
+      el.scheduleInterval.disabled = view !== "snapshot";
+      renderScheduleTable();
+    }
+
+    function getFormData() {
+      return {
+        mode: state.mode,
+        loanAmount: numberValue("loanAmount"),
+        loanTermYears: numberValue("loanTermYears"),
+        interestRate: numberValue("interestRate"),
+        loanStartDate: el.form.elements.loanStartDate.value,
+        extraMonthlyPayment: numberValue("extraMonthlyPayment"),
+        extraYearlyPayment: numberValue("extraYearlyPayment"),
+        oneTimeExtraPayment: numberValue("oneTimeExtraPayment"),
+        oneTimeExtraDate: el.form.elements.oneTimeExtraDate.value,
+        remainingBalance: numberValue("remainingBalance"),
+        currentMonthlyPayment: numberValue("currentMonthlyPayment"),
+        monthlyEscrow: numberValue("monthlyEscrow"),
+        monthlyOtherDue: numberValue("monthlyOtherDue"),
+        overdueAmount: numberValue("overdueAmount"),
+        snapshotInterval: Number(el.snapshotInterval.value),
+        scheduleInterval: Number(el.scheduleInterval.value),
+        chartType: el.chartType.value,
+        chartScenario: el.chartScenario.value,
+        scheduleView: state.scheduleView
+      };
+    }
+
+    function getReferenceData() {
+      const data = {};
+      el.referenceInputs.forEach((input) => {
+        data[input.name] = input.value;
+      });
+      return data;
+    }
+
+    function applyReferenceData(data) {
+      const merged = { ...DEFAULT_REFERENCE, ...(data || {}) };
+      el.referenceInputs.forEach((input) => {
+        input.value = merged[input.name] || "";
+      });
+    }
+
+    function validate(data) {
+      if (data.mode === "original") {
+        if (!data.loanAmount || data.loanAmount <= 0) return "Enter a valid loan amount.";
+        if (!data.loanTermYears || data.loanTermYears <= 0) return "Enter a valid loan term.";
+        if (!data.loanStartDate) return "Enter the loan start date.";
+      } else {
+        if (!data.remainingBalance || data.remainingBalance <= 0) return "Enter a valid remaining balance.";
+        if (!data.currentMonthlyPayment || data.currentMonthlyPayment <= 0) return "Enter the current monthly payment.";
+      }
+      if (data.interestRate < 0) return "Interest rate cannot be negative.";
+      if (data.oneTimeExtraPayment > 0 && !data.oneTimeExtraDate && data.mode === "original") return "Enter a date for the one-time extra payment.";
+      return "";
+    }
+
+    function buildSchedule(options) {
+      const monthlyRate = options.annualRate / 12 / 100;
+      let balance = options.principal;
+      let paymentNumber = 0;
+      let totalInterest = 0;
+      const rows = [];
+      const oneTimeDate = options.oneTimeExtraDate ? new Date(options.oneTimeExtraDate) : null;
+      const oneTimeKey = oneTimeDate ? `${oneTimeDate.getFullYear()}-${oneTimeDate.getMonth()}` : "";
+
+      while (balance > 0.005 && paymentNumber < 1500) {
+        const date = addMonths(options.startDate, paymentNumber);
+        const monthKey = `${date.getFullYear()}-${date.getMonth()}`;
+        const interest = monthlyRate === 0 ? 0 : balance * monthlyRate;
+        let principal = options.regularPayment - interest;
+        if (principal < 0) throw new Error("Payment amount is too low to cover interest.");
+        if (principal > balance) principal = balance;
+
+        const yearlyExtra = options.extraYearlyPayment > 0 && (paymentNumber + 1) % 12 === 0 ? options.extraYearlyPayment : 0;
+        const oneTimeExtra = oneTimeKey && oneTimeKey === monthKey ? options.oneTimeExtraPayment : 0;
+        let extra = options.extraMonthlyPayment + yearlyExtra + oneTimeExtra;
+        if (principal + extra > balance) extra = Math.max(0, balance - principal);
+
+        const beginningBalance = balance;
+        balance = Math.max(0, balance - principal - extra);
+        totalInterest += interest;
+
+        rows.push({
+          paymentNumber: paymentNumber + 1,
+          date: date.toISOString(),
+          beginningBalance,
+          principal,
+          interest,
+          extra,
+          balance
+        });
+
+        paymentNumber += 1;
+      }
+
+      return {
+        rows,
+        totalInterest,
+        totalCost: options.principal + totalInterest,
+        payoffDate: rows.length ? rows[rows.length - 1].date : options.startDate,
+        monthlyPayment: options.regularPayment
+      };
+    }
+
+    function summarize(input, baseline, accelerated, monthlyPayment) {
+      const monthsSaved = Math.max(0, baseline.rows.length - accelerated.rows.length);
+      const years = Math.floor(monthsSaved / 12);
+      const remMonths = monthsSaved % 12;
+      const timeSavings = `${years ? `${years} year${years === 1 ? "" : "s"}` : ""}${years && remMonths ? ", " : ""}${remMonths || !years ? `${remMonths} month${remMonths === 1 ? "" : "s"}` : ""}`;
+      const monthlyOutlay = monthlyPayment + input.monthlyEscrow + input.monthlyOtherDue;
+      const totalDue = monthlyOutlay + input.overdueAmount;
+      return {
+        input,
+        baseline,
+        accelerated,
+        summary: {
+          monthlyPayment,
+          monthlyOutlay,
+          totalDue,
+          payoffDate: accelerated.payoffDate,
+          totalInterest: accelerated.totalInterest,
+          totalCost: accelerated.totalCost,
+          interestSavings: Math.max(0, baseline.totalInterest - accelerated.totalInterest),
+          monthsSaved,
+          timeSavings
+        }
+      };
+    }
+
+    function calculate(data) {
+      if (data.mode === "original") {
+        const totalPayments = Math.round(data.loanTermYears * 12);
+        const payment = paymentFormula(data.loanAmount, data.interestRate / 12 / 100, totalPayments);
+        const baseline = buildSchedule({
+          principal: data.loanAmount,
+          annualRate: data.interestRate,
+          startDate: data.loanStartDate,
+          regularPayment: payment,
+          extraMonthlyPayment: 0,
+          extraYearlyPayment: 0,
+          oneTimeExtraPayment: 0,
+          oneTimeExtraDate: ""
+        });
+        const accelerated = buildSchedule({
+          principal: data.loanAmount,
+          annualRate: data.interestRate,
+          startDate: data.loanStartDate,
+          regularPayment: payment,
+          extraMonthlyPayment: data.extraMonthlyPayment,
+          extraYearlyPayment: data.extraYearlyPayment,
+          oneTimeExtraPayment: data.oneTimeExtraPayment,
+          oneTimeExtraDate: data.oneTimeExtraDate
+        });
+        return summarize(data, baseline, accelerated, payment);
+      }
+
+      const monthlyRate = data.interestRate / 12 / 100;
+      monthsForBalance(data.remainingBalance, data.currentMonthlyPayment, monthlyRate);
+      const startDate = new Date().toISOString();
+      const baseline = buildSchedule({
+        principal: data.remainingBalance,
+        annualRate: data.interestRate,
+        startDate,
+        regularPayment: data.currentMonthlyPayment,
+        extraMonthlyPayment: 0,
+        extraYearlyPayment: 0,
+        oneTimeExtraPayment: 0,
+        oneTimeExtraDate: ""
+      });
+      const accelerated = buildSchedule({
+        principal: data.remainingBalance,
+        annualRate: data.interestRate,
+        startDate,
+        regularPayment: data.currentMonthlyPayment,
+        extraMonthlyPayment: data.extraMonthlyPayment,
+        extraYearlyPayment: 0,
+        oneTimeExtraPayment: 0,
+        oneTimeExtraDate: ""
+      });
+      return summarize(data, baseline, accelerated, data.currentMonthlyPayment);
+    }
+
+    function renderSummary() {
+      const cards = state.results
+        ? (() => {
+            const r = state.results;
+            const extraTotal = r.accelerated.rows.reduce((sum, row) => sum + row.extra, 0);
+            return [
+              ["Monthly Payment", currency(r.summary.monthlyOutlay), `P&I ${currency(r.summary.monthlyPayment)} + escrow ${currency(r.input.monthlyEscrow)} + other ${currency(r.input.monthlyOtherDue)}`],
+              ["Payoff Date", longMonthYear(r.summary.payoffDate), `Accelerated payoff after ${r.accelerated.rows.length} payments`],
+              ["Total Interest", currency(r.summary.totalInterest), `Baseline interest would be ${currency(r.baseline.totalInterest)}`],
+              ["Total Cost", currency(r.summary.totalCost), `Payoff math uses principal and interest only at ${percent(r.input.interestRate)}`],
+              ["Interest Savings", currency(r.summary.interestSavings), `Extra payments applied: ${currency(extraTotal)}`, r.summary.interestSavings > 0 ? "Savings captured" : ""],
+              ["Time Savings", r.summary.timeSavings, `Baseline payoff is ${r.baseline.rows.length} payments`, r.summary.monthsSaved > 0 ? `${r.summary.monthsSaved} payments sooner` : ""],
+              ["Total Amount Due", currency(r.summary.totalDue), `Includes overdue amount of ${currency(r.input.overdueAmount)}`],
+              ["Escrow / Charges", currency(r.input.monthlyEscrow + r.input.monthlyOtherDue + r.input.overdueAmount), `Escrow ${currency(r.input.monthlyEscrow)} • Other ${currency(r.input.monthlyOtherDue)} • Overdue ${currency(r.input.overdueAmount)}`]
+            ];
+          })()
+        : [
+            ["Monthly Payment", "$0.00", "Run a calculation to see the monthly payment"],
+            ["Payoff Date", "Pending", "The projected payoff date will appear here"],
+            ["Total Interest", "$0.00", "Baseline interest comparison will appear here"],
+            ["Total Cost", "$0.00", "Principal plus interest will appear here"],
+            ["Interest Savings", "$0.00", "Extra payment impact will appear here"],
+            ["Time Savings", "0 months", "Time savings will appear here"],
+            ["Total Amount Due", "$0.00", "Escrow, other monthly due, and overdue amounts will appear here"],
+            ["Escrow / Charges", "$0.00", "Escrow, monthly other due, and overdue amounts will appear here"]
+          ];
+      el.summaryGrid.innerHTML = cards.map((card) => `
+        <section class="panel metric-card">
+          <div class="metric-label">${card[0]}</div>
+          <div class="metric-value">${card[1]}</div>
+          <div class="metric-text">${card[2]}</div>
+          ${card[3] ? `<div class="pill">${card[3]}</div>` : ""}
+        </section>
+      `).join("");
+    }
+
+    function snapshotRows(rows, interval) {
+      if (interval === 1) return rows;
+      const picked = [];
+      const seen = new Set();
+      rows.forEach((row) => {
+        if (row.paymentNumber === 1 || row.paymentNumber === rows.length || row.paymentNumber % interval === 0) {
+          if (!seen.has(row.paymentNumber)) {
+            picked.push(row);
+            seen.add(row.paymentNumber);
+          }
+        }
+      });
+      return picked;
+    }
+
+    function renderScheduleTable() {
+      if (!state.results) {
+        el.scheduleTableBody.innerHTML = "";
+        el.fullAmortizationBody.innerHTML = "";
+        return;
+      }
+
+      const scheduleRows = state.scheduleView === "snapshot"
+        ? snapshotRows(state.results.accelerated.rows, Number(el.scheduleInterval.value))
+        : state.results.accelerated.rows;
+
+      el.scheduleTableBody.innerHTML = scheduleRows.map((row) => `
+        <tr>
+          <td>${row.paymentNumber}</td>
+          <td>${monthYear(row.date)}</td>
+          <td>${currency(row.beginningBalance)}</td>
+          <td>${currency(row.principal)}</td>
+          <td>${currency(row.interest)}</td>
+          <td>${currency(row.extra)}</td>
+          <td>${currency(row.balance)}</td>
+        </tr>
+      `).join("");
+
+      el.fullAmortizationBody.innerHTML = state.results.accelerated.rows.map((row) => `
+        <tr>
+          <td>${monthYear(row.date)}</td>
+          <td>${currency(row.interest)}</td>
+          <td>${currency(row.principal)}</td>
+          <td>${currency(row.extra)}</td>
+          <td>${currency(row.balance)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function drawChart() {
+      if (!state.results) return;
+      const canvas = el.chartCanvas;
+      const ctx = canvas.getContext("2d");
+      const resultSet = el.chartScenario.value === "baseline" ? state.results.baseline : state.results.accelerated;
+      const rows = resultSet.rows;
+      const chartType = el.chartType.value;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const pad = { top: 20, right: 14, bottom: 34, left: 70 };
+      const width = canvas.width - pad.left - pad.right;
+      const height = canvas.height - pad.top - pad.bottom;
+      const max = Math.max(...rows.map((row) => Math.max(row.principal, row.interest, row.balance))) || 1;
+      const stepX = rows.length > 1 ? width / (rows.length - 1) : width;
+      const toX = (index) => pad.left + stepX * index;
+      const evenX = (index, total) => pad.left + (total <= 1 ? width / 2 : (width * index) / (total - 1));
+      const toY = (value) => pad.top + height - (value / max) * height;
+
+      ctx.strokeStyle = "rgba(255,255,255,0.10)";
+      ctx.fillStyle = "rgba(255,255,255,0.52)";
+      ctx.font = "11px Source Sans 3";
+      for (let i = 0; i <= 4; i += 1) {
+        const y = pad.top + (height / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(canvas.width - pad.right, y);
+        ctx.stroke();
+        ctx.fillText(currency(max * (1 - i / 4)), 6, y + 4);
+      }
+
+      const series = [
+        { key: "principal", color: "#f0d585", label: "Principal" },
+        { key: "interest", color: "#59d0b6", label: "Interest" },
+        { key: "balance", color: "#6ea5f4", label: "Balance" }
+      ];
+
+      function drawSmoothLine(points, color, widthValue) {
+        if (points.length === 0) return;
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = widthValue;
+        ctx.moveTo(points[0].x, points[0].y);
+        if (points.length === 1) {
+          ctx.lineTo(points[0].x, points[0].y);
+          ctx.stroke();
+          return;
+        }
+        for (let i = 0; i < points.length - 1; i += 1) {
+          const current = points[i];
+          const next = points[i + 1];
+          const midX = (current.x + next.x) / 2;
+          const dropBias = i / Math.max(1, points.length - 1);
+          const controlY = current.y + (next.y - current.y) * (0.18 + dropBias * 0.95);
+          const endY = current.y + (next.y - current.y) * 0.92;
+          ctx.quadraticCurveTo(midX, controlY, next.x, endY);
+        }
+        const last = points[points.length - 1];
+        ctx.lineTo(last.x, last.y);
+        ctx.stroke();
+      }
+
+      function milestoneRows(sourceRows, count) {
+        if (sourceRows.length <= count) return sourceRows;
+        const picks = [];
+        for (let i = 0; i < count; i += 1) {
+          const index = Math.round((sourceRows.length - 1) * (i / (count - 1)));
+          picks.push(sourceRows[index]);
+        }
+        return picks.filter((row, index, arr) => index === arr.findIndex((candidate) => candidate.paymentNumber === row.paymentNumber));
+      }
+
+      if (chartType === "line") {
+        series.forEach((item) => {
+          const reducedRows = item.key === "balance" ? milestoneRows(rows, 7) : milestoneRows(rows, 6);
+          const points = reducedRows.map((row, index) => ({
+            x: evenX(index, reducedRows.length),
+            y: toY(row[item.key])
+          }));
+          drawSmoothLine(points, item.color, item.key === "balance" ? 3.1 : 1.8);
+        });
+      } else {
+        const barRows = milestoneRows(rows, 7);
+        const barWidth = Math.max(22, width / Math.max(1, barRows.length) * 0.36);
+        barRows.forEach((row, index) => {
+          const x = pad.left + ((index + 0.5) * width) / barRows.length;
+          const barHeight = (row.balance / max) * height;
+          ctx.fillStyle = "#6ea5f4";
+          ctx.beginPath();
+          ctx.roundRect(x - barWidth / 2, pad.top + height - barHeight, barWidth, barHeight, [10, 10, 0, 0]);
+          ctx.fill();
+
+          const capHeight = Math.max(8, (row.interest / max) * height);
+          ctx.fillStyle = "#59d0b6";
+          ctx.beginPath();
+          ctx.roundRect(x - barWidth / 2, pad.top + height - capHeight, barWidth, capHeight, [10, 10, 0, 0]);
+          ctx.fill();
+        });
+      }
+
+      const labelRows = chartType === "bar" ? milestoneRows(rows, 7) : milestoneRows(rows, 3);
+      labelRows.forEach((row, index) => {
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        const x = chartType === "bar"
+          ? pad.left + ((index + 0.5) * width) / labelRows.length - 18
+          : pad.left + (labelRows.length === 1 ? width / 2 : (width * index) / (labelRows.length - 1)) - 18;
+        ctx.fillText(monthYear(row.date), x, canvas.height - 10);
+      });
+
+      const legendX = canvas.width - 210;
+      series.forEach((item, index) => {
+        ctx.fillStyle = item.color;
+        ctx.fillRect(legendX + index * 68, 12, 10, 10);
+        ctx.fillStyle = "rgba(255,255,255,0.78)";
+        ctx.fillText(item.label, legendX + 14 + index * 68, 21);
+      });
+    }
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        formData: getFormData(),
+        referenceData: getReferenceData(),
+        results: state.results
+      }));
+    }
+
+    function restore() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed.formData) return;
+        setMode(parsed.formData.mode || "original");
+        state.scheduleView = parsed.formData.scheduleView || "snapshot";
+        [
+          "loanAmount", "loanTermYears", "interestRate", "loanStartDate",
+          "extraMonthlyPayment", "extraYearlyPayment", "oneTimeExtraPayment", "oneTimeExtraDate",
+          "remainingBalance", "currentMonthlyPayment", "monthlyEscrow", "monthlyOtherDue", "overdueAmount"
+        ].forEach((key) => {
+          if (el.form.elements[key] && parsed.formData[key] !== undefined) el.form.elements[key].value = parsed.formData[key];
+        });
+        applyReferenceData(parsed.referenceData);
+        el.snapshotInterval.value = String(parsed.formData.snapshotInterval || 60);
+        el.scheduleInterval.value = String(parsed.formData.scheduleInterval || parsed.formData.snapshotInterval || 60);
+        el.chartType.value = parsed.formData.chartType || "line";
+        el.chartScenario.value = parsed.formData.chartScenario || "accelerated";
+        setScheduleView(state.scheduleView);
+        if (parsed.results) {
+          state.results = parsed.results;
+          renderSummary();
+          renderScheduleTable();
+          drawChart();
+          setStatus("Last saved calculation restored.");
+        }
+      } catch (error) {
+        setStatus("Saved state could not be restored.", true);
+      }
+    }
+
+    function handleCalculation() {
+      const data = getFormData();
+      const error = validate(data);
+      if (error) {
+        setStatus(error, true);
+        return;
+      }
+      try {
+        state.results = calculate(data);
+        renderSummary();
+        renderScheduleTable();
+        drawChart();
+        save();
+        setStatus("Calculation complete. Results saved in the browser.");
+      } catch (err) {
+        setStatus(err.message || "Unable to calculate the mortgage.", true);
+      }
+    }
+
+    el.tabs.forEach((tab) => tab.addEventListener("click", () => setPageTab(tab.dataset.tab)));
+    el.originalModeBtn.addEventListener("click", () => setMode("original"));
+    el.currentModeBtn.addEventListener("click", () => setMode("current"));
+    el.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      handleCalculation();
+    });
+    el.recalculateBtn.addEventListener("click", handleCalculation);
+    el.chartType.addEventListener("change", () => {
+      drawChart();
+      save();
+    });
+    el.chartScenario.addEventListener("change", () => {
+      drawChart();
+      save();
+    });
+    el.snapshotInterval.addEventListener("change", () => {
+      el.scheduleInterval.value = el.snapshotInterval.value;
+      renderScheduleTable();
+      save();
+    });
+    el.scheduleInterval.addEventListener("change", () => {
+      el.snapshotInterval.value = el.scheduleInterval.value;
+      renderScheduleTable();
+      save();
+    });
+    el.scheduleTabs.forEach((tab) => tab.addEventListener("click", () => {
+      setScheduleView(tab.dataset.scheduleView);
+      save();
+    }));
+    el.referenceInputs.forEach((input) => input.addEventListener("input", save));
+    el.clearBtn.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      el.form.reset();
+      const today = new Date().toISOString().slice(0, 10);
+      el.form.elements.loanStartDate.value = today;
+      el.form.elements.oneTimeExtraDate.value = today;
+      el.snapshotInterval.value = "60";
+      el.scheduleInterval.value = "60";
+      el.chartType.value = "line";
+      el.chartScenario.value = "accelerated";
+      applyReferenceData(DEFAULT_REFERENCE);
+      setMode("original");
+      setScheduleView("snapshot");
+      state.results = null;
+      el.summaryGrid.innerHTML = "";
+      el.scheduleTableBody.innerHTML = "";
+      el.fullAmortizationBody.innerHTML = "";
+      el.chartCanvas.getContext("2d").clearRect(0, 0, el.chartCanvas.width, el.chartCanvas.height);
+      setStatus("Saved data cleared.");
+    });
+
+    (function init() {
+      const today = new Date().toISOString().slice(0, 10);
+      el.form.elements.loanStartDate.value = today;
+      el.form.elements.oneTimeExtraDate.value = today;
+      applyReferenceData(DEFAULT_REFERENCE);
+      el.form.elements.monthlyEscrow.value = "601.67";
+      el.form.elements.monthlyOtherDue.value = "0.00";
+      el.form.elements.overdueAmount.value = "0.00";
+      setMode("original");
+      setScheduleView("snapshot");
+      renderSummary();
+      restore();
+    }());
+  </script>
+</body>
+</html>
